@@ -28,8 +28,8 @@ The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick you
    }
    ```
 
-   One row per operation and target (`name`, `target`, `mode`, `processed_at`, unique on
-   `name + target`), so a database shared by every tenant keeps a single table. With a schema per
+   One row per operation and target (a UUIDv7 `id`, `name`, `target`, `mode`, `processed_at`,
+   unique on `name + target`), so a database shared by every tenant keeps a single table. With a schema per
    tenant, run the same migration in each schema.
 
 2. List the operations in `src/operations.rs`, keeping the `// operations:make` line:
@@ -222,7 +222,7 @@ with two fake tenants that each have their own tracking table, and asserts with
 
 - Operations are Rust types compiled in through `operations!`, not files loaded at runtime;
   `operations:make` also edits the list.
-- The tracking table has a `target` column and an auto-increment id instead of a UUIDv7, so one
-  table can serve every tenant of a single database.
+- The tracking table adds a `target` column (ids stay UUIDv7, as in PHP), so one table can serve
+  every tenant of a single database. Existing PHP rows migrate by adding `target`.
 - No `vendor:publish`: the migration helper, the stub and the configuration section replace it.
 - No ready-made `StanclTenancyTargets`; tenancy plugs in through `OperationTargets` (see above).

@@ -51,6 +51,26 @@ async fn a_deploy_run_processes_the_automatic_operations_of_each_target_and_leav
 }
 
 #[laravel::test(app = sqlite)]
+async fn records_are_keyed_by_uuid_v7(app: Application) {
+    migrate(&app).await;
+    app.command("operations:process").await.assert_successful();
+
+    let ids = app
+        .scope(async || {
+            laravel::db::table("globex_one_time_operations")
+                .order_by(laravel::db::col("name").asc())
+                .pluck::<laravel::str::Uuid>("id")
+                .await
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(ids.len(), 2);
+    assert!(ids.iter().all(|id| id.get_version_num() == 7), "{ids:?}");
+    assert_ne!(ids[0], ids[1]);
+}
+
+#[laravel::test(app = sqlite)]
 async fn a_second_deploy_run_does_not_repeat_what_already_ran(app: Application) {
     migrate(&app).await;
     app.command("operations:process").await.assert_successful();

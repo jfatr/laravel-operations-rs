@@ -24,7 +24,7 @@ use std::collections::HashMap;
 pub async fn migrate(tx: &mut AnyTransaction<'_>, table: &str) -> laravel::Result<()> {
     tx.schema()
         .create(table, |table| {
-            table.id();
+            table.uuid("id").primary();
             table.string("name");
             table.string("target");
             table.string("mode");
@@ -117,6 +117,7 @@ impl OperationLog {
         }
         db::table(self.table.as_str())
             .insert(db::values! {
+                id: laravel::str::uuid7(),
                 name: name,
                 target: target.key(),
                 mode: mode.as_str(),
