@@ -1,0 +1,37 @@
+[package]
+name = "laravel-operations"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "One-time data operations tracked like migrations for Laravel for Rust, inspired by TimoKoerber/laravel-one-time-operations"
+license = "MIT"
+keywords = ["laravel", "operations", "migrations", "deploy", "tenancy"]
+categories = ["web-programming", "database"]
+publish = false
+
+[lib]
+name = "laravel_operations"
+
+[features]
+default = ["database-sqlite"]
+# laravel-rust needs a database driver to compile its `database` feature; enable the one the app uses.
+database-sqlite = ["laravel/database-sqlite"]
+database-postgres = ["laravel/database-postgres"]
+database-mysql = ["laravel/database-mysql"]
+
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.1", default-features = false }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"

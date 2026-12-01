@@ -1,0 +1,27 @@
+// A one-time operation, run once per target by `operations:process` and recorded in the
+// tracking table. Comments here must be `//`: the file is included by `operations!`.
+use laravel_operations::{Mode, Operation, Scope, Target};
+
+pub struct {{ struct }};
+
+impl Operation for {{ struct }} {
+    fn scope(&self) -> Scope {
+        Scope::Tenant
+    }
+
+    fn mode(&self) -> Mode {
+        Mode::Automatic
+    }
+
+    fn tenants(&self) -> &[&str] {
+        &[]
+    }
+
+    async fn process(&self, _target: &Target) -> laravel::Result<()> {
+        Ok(())
+    }
+}
+
+pub fn operation() -> {{ struct }} {
+    {{ struct }}
+}
