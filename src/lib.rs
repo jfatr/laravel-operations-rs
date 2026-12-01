@@ -17,6 +17,7 @@ mod log;
 mod operation;
 mod provider;
 mod registry;
+mod registry_source;
 mod runner;
 mod targets;
 

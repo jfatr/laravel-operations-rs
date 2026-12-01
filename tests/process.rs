@@ -405,3 +405,65 @@ async fn without_tenants_naming_tenants_is_refused(app: Application) {
         .assert_failed()
         .assert_error_output_contains("Unknown tenant(s): acme.");
 }
+
+#[laravel::test(app = sqlite_memory_cache)]
+async fn isolated_refuses_a_cache_store_each_process_keeps_on_its_own(app: Application) {
+    migrate(&app).await;
+
+    app.command("operations:process --isolated")
+        .await
+        .assert_failed()
+        .assert_error_output_contains(
+            "needs a cache store shared by every process; \"memory\" keeps its locks in \"memory\"",
+        );
+
+    assert_eq!(ran(&app).await, Vec::<String>::new());
+}
+
+#[laravel::test(app = sqlite_central_failing)]
+async fn a_central_failure_skips_every_tenant(app: Application) {
+    migrate(&app).await;
+
+    app.command("operations:process")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("Central exploded.")
+        .assert_error_output_contains("Central operations failed; tenant operations were not run.");
+
+    assert_eq!(ran(&app).await, ["central_failing@central"]);
+    assert_eq!(processed_in(&app, "central").await, Vec::<String>::new());
+    assert_eq!(processed_in(&app, "acme").await, Vec::<String>::new());
+    assert_eq!(processed_in(&app, "globex").await, Vec::<String>::new());
+}
+
+#[laravel::test(app = sqlite_broken_acme)]
+async fn a_tenant_that_cannot_be_entered_fails_the_run_but_not_the_other_tenants(app: Application) {
+    migrate(&app).await;
+
+    app.command("operations:process")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("Tenant acme failed: acme's database is unreachable");
+
+    assert_eq!(
+        ran(&app).await,
+        [
+            "central_automatic@central",
+            "tenant_automatic@globex",
+            "globex_only_automatic@globex",
+        ]
+    );
+    assert_eq!(
+        processed_in(&app, "globex").await,
+        [
+            "2099_01_01_000002_tenant_automatic",
+            "2099_01_01_000003_globex_only_automatic"
+        ]
+    );
+
+    app.command("operations:process 2099_01_01_000002_tenant_automatic --rerun")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("Tenant acme failed");
+    assert_eq!(ran(&app).await, ["tenant_automatic@globex"]);
+}

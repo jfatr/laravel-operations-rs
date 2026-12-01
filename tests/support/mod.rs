@@ -99,10 +99,59 @@ impl OperationTargets for FakeTenantTargets {
     }
 }
 
+/// [`FakeTenantTargets`], except that entering `acme`'s context fails, as a lost connection would.
+#[derive(Debug)]
+pub struct BrokenAcmeTargets;
+
+impl OperationTargets for BrokenAcmeTargets {
+    fn central(&self) -> Target {
+        FakeTenantTargets.central()
+    }
+
+    fn tenants<'a>(&'a self, keys: &'a [String]) -> BoxFuture<'a, laravel::Result<Vec<Target>>> {
+        FakeTenantTargets.tenants(keys)
+    }
+
+    fn run<'a>(
+        &'a self,
+        target: &'a Target,
+        work: BoxFuture<'a, laravel::Result<()>>,
+    ) -> BoxFuture<'a, laravel::Result<()>> {
+        if target.key() == "acme" {
+            return Box::pin(async { Err(laravel::Error::msg("acme's database is unreachable")) });
+        }
+        FakeTenantTargets.run(target, work)
+    }
+
+    fn tracking_table(&self, target: &Target, table: &str) -> String {
+        FakeTenantTargets.tracking_table(target, table)
+    }
+}
+
+/// The mixed fixtures with a tenant whose context can't be entered.
+pub fn sqlite_broken_acme() -> Application {
+    application(mixed().targets(BrokenAcmeTargets))
+}
+
 fn application(operations: Operations) -> Application {
+    application_with_cache(operations, "database")
+}
+
+/// The isolation lock needs a store every process shares, so tests use the database store.
+fn application_with_cache(operations: Operations, cache_store: &str) -> Application {
+    configured(operations, &[("CACHE_STORE", cache_store)], |_| {})
+}
+
+/// A test application on its own SQLite file with `envs` and a configuration callback on top.
+pub fn configured(
+    operations: Operations,
+    envs: &[(&str, &str)],
+    configure: impl Fn(&mut laravel::config::Config) + Send + Sync + 'static,
+) -> Application {
     let directory = tempfile::tempdir().unwrap().keep();
     Application::configure()
         .for_testing(&directory)
+        .with_env("CACHE_STORE", "database")
         .with_env("DB_CONNECTION", "sqlite")
         .with_env(
             "DATABASE_URL",
@@ -111,6 +160,11 @@ fn application(operations: Operations) -> Application {
                 directory.join("app.sqlite").display()
             ),
         )
+        .with_envs(
+            envs.iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned())),
+        )
+        .with_config(move |config, _env| configure(config))
         .with_providers(|providers| {
             providers.add(laravel_operations::service_provider(operations));
         })
@@ -124,6 +178,35 @@ fn application(operations: Operations) -> Application {
 /// The mixed fixtures in two fake tenants.
 pub fn sqlite() -> Application {
     application(mixed().targets(FakeTenantTargets))
+}
+
+/// The mixed fixtures with the per-process `memory` cache store.
+pub fn sqlite_memory_cache() -> Application {
+    application_with_cache(mixed().targets(FakeTenantTargets), "memory")
+}
+
+pub fn sqlite_central_failing() -> Application {
+    application(
+        laravel_operations::operations!("tests/operations/central_failing" => [
+            "2099_01_01_000001_central_failing",
+            "2099_01_01_000002_tenant_after_central",
+        ])
+        .targets(FakeTenantTargets),
+    )
+}
+
+/// Operations made from the stub under the names of the types the crate exports: the stub must
+/// compile whatever the operation is called. Its placeholder `process` has nothing to await.
+#[allow(clippy::unused_async_trait_impl)]
+pub fn stub_names() -> Operations {
+    laravel_operations::operations!("tests/operations/stub_names" => [
+        "2099_01_01_000002_ok",
+        "2099_01_01_000004_mode",
+        "2099_01_01_000005_scope",
+        "2099_01_01_000006_target",
+        "2099_01_01_000007_some",
+        "2099_01_01_000009_operation",
+    ])
 }
 
 /// The mixed fixtures without tenants.

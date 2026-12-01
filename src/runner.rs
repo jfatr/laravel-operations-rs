@@ -18,9 +18,7 @@ pub fn applies_to(
         return true;
     }
     match (operation.written_at(), target.creation()) {
-        (Some(written_at), Some(created_at)) => {
-            created_at.strftime("%Y_%m_%d_%H%M%S").to_string().as_str() <= written_at
-        }
+        (Some(written_at), Some(created_at)) => created_at <= written_at,
         _ => true,
     }
 }

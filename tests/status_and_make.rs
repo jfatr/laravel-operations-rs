@@ -100,7 +100,7 @@ async fn make_writes_a_timestamped_operation_from_the_stub_and_registers_it() {
     let result = app.command("operations:make GrantExportPermission").await;
     result
         .assert_successful()
-        .assert_error_output_contains("_grant_export_permission] created.");
+        .assert_error_output_contains("_grant_export_permission] created at ");
 
     let files: Vec<_> = std::fs::read_dir(directory.path().join("database/operations"))
         .unwrap()
@@ -115,7 +115,7 @@ async fn make_writes_a_timestamped_operation_from_the_stub_and_registers_it() {
     );
     let contents =
         std::fs::read_to_string(directory.path().join("database/operations").join(file)).unwrap();
-    assert!(contents.contains("impl Operation for GrantExportPermission"));
+    assert!(contents.contains("impl operations::Operation for GrantExportPermission"));
     assert!(contents.contains("pub fn operation() -> GrantExportPermission"));
 
     let registry = std::fs::read_to_string(directory.path().join("src/operations.rs")).unwrap();
@@ -163,4 +163,71 @@ async fn make_refuses_a_name_without_letters() {
         .await
         .assert_failed()
         .assert_error_output_contains("has no letters or digits");
+}
+
+#[test]
+fn the_stub_compiles_whatever_type_name_it_gets() {
+    // The fixtures are the stub rendered with the names of the crate's own types.
+    for (file, name) in [
+        ("2099_01_01_000002_ok", "Ok"),
+        ("2099_01_01_000004_mode", "Mode"),
+        ("2099_01_01_000005_scope", "Scope"),
+        ("2099_01_01_000006_target", "Target"),
+        ("2099_01_01_000007_some", "Some"),
+        ("2099_01_01_000009_operation", "Operation"),
+    ] {
+        let fixture =
+            std::fs::read_to_string(format!("tests/operations/stub_names/{file}.rs")).unwrap();
+        assert_eq!(
+            fixture,
+            laravel_operations::STUB.replace("{{ struct }}", name)
+        );
+    }
+    assert_eq!(stub_names().all().len(), 6);
+}
+
+#[laravel::test]
+async fn make_writes_into_the_directory_the_registry_compiles() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(directory.path().join("src")).unwrap();
+    std::fs::write(
+        directory.path().join("src/operations.rs"),
+        "pub fn all() -> laravel_operations::Operations {\n    laravel_operations::operations!(\"ops\" => [\n        // operations:make\n    ])\n}\n",
+    )
+    .unwrap();
+    let app = app_in(directory.path());
+
+    app.command("operations:make target")
+        .await
+        .assert_successful();
+
+    let file = std::fs::read_dir(directory.path().join("ops"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert!(!directory.path().join("database/operations").exists());
+    let contents = std::fs::read_to_string(file).unwrap();
+    assert!(
+        contents.contains("impl operations::Operation for Target"),
+        "{contents}"
+    );
+}
+
+#[laravel::test]
+async fn make_refuses_an_absolute_registry_directory() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(directory.path().join("src")).unwrap();
+    std::fs::write(
+        directory.path().join("src/operations.rs"),
+        "laravel_operations::operations!(\"/srv/ops\" => [\n    // operations:make\n])\n",
+    )
+    .unwrap();
+    let app = app_in(directory.path());
+
+    app.command("operations:make backfill")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("must be relative to the crate's Cargo.toml");
 }

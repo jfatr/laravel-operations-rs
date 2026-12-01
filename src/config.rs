@@ -6,7 +6,8 @@ use laravel::config::Env;
 /// the environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationsConfig {
-    /// Directory of the operation files, relative to the application root unless absolute.
+    /// Directory `operations:make` writes to when the registry has no `operations!("<dir>" => ...)`
+    /// invocation to read it from; relative to the application root unless absolute.
     /// `OPERATIONS_DIRECTORY`, `database/operations` by default.
     pub directory: String,
     /// The file holding the application's [`operations!`](crate::operations) list, relative to
@@ -15,6 +16,10 @@ pub struct OperationsConfig {
     pub registry: String,
     /// Name of the tracking table. `OPERATIONS_TABLE`, `one_time_operations` by default.
     pub table: String,
+    /// The cache store `operations:process --isolated` takes its lock in; `None` uses the default
+    /// store. It must be shared by every process (database, redis): a `memory` store is refused.
+    /// `OPERATIONS_ISOLATION_STORE`, unset by default.
+    pub isolation_store: Option<String>,
     /// How long `operations:process --isolated` holds its lock.
     /// `OPERATIONS_ISOLATION_LOCK_MINUTES`, 15 by default.
     pub isolation_lock_minutes: u32,
@@ -26,6 +31,7 @@ impl Default for OperationsConfig {
             directory: "database/operations".into(),
             registry: "src/operations.rs".into(),
             table: "one_time_operations".into(),
+            isolation_store: None,
             isolation_lock_minutes: 15,
         }
     }
@@ -42,6 +48,7 @@ impl OperationsConfig {
                 .unwrap_or(defaults.directory),
             registry: env.get("OPERATIONS_REGISTRY").unwrap_or(defaults.registry),
             table: env.get("OPERATIONS_TABLE").unwrap_or(defaults.table),
+            isolation_store: env.get("OPERATIONS_ISOLATION_STORE"),
             isolation_lock_minutes: env
                 .get("OPERATIONS_ISOLATION_LOCK_MINUTES")
                 .unwrap_or(defaults.isolation_lock_minutes),

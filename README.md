@@ -52,7 +52,21 @@ The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick you
        })
    ```
 
-4. Add `operations:process --isolated` to the deploy, after `migrate`.
+4. Give `--isolated` a cache store every process shares. laravel-rust's default `CACHE_STORE` is
+   `memory`, which each process keeps on its own, so `--isolated` refuses it. With the `database`
+   store, add its tables (`cache` and `cache_locks`) in a migration of their own:
+
+   ```rust
+   // database/migrations/2026_12_01_000001_create_cache_table.rs
+   laravel::cache::tables!();
+   ```
+
+   then set `CACHE_STORE=database`, or `OPERATIONS_ISOLATION_STORE=database` to lock there while
+   the app caches elsewhere. A `redis` store needs no table, but needs laravel-rust's `redis`
+   feature (`laravel = { package = "laravel-rust", version = "0.1", features = ["redis"] }`):
+   without it the store fails on first use.
+
+5. Add `operations:process --isolated` to the deploy, after `migrate`.
 
 Rust compiles operations in, so there is no runtime `require` of PHP files: `operations!` includes
 each file at compile time, in a module of its own. Like `laravel::db::migrations!`, adding a file
@@ -65,33 +79,34 @@ doesn't rebuild the crate by itself; print `cargo::rerun-if-changed=database/ope
 cargo run -- operations:make grant_export_permission
 ```
 
-creates `database/operations/<UTC timestamp>_grant_export_permission.rs` and adds it to the list:
+creates `<UTC timestamp>_grant_export_permission.rs` in the directory the `operations!` list compiles
+(`database/operations` above) and adds it to the list:
 
 ```rust
-use laravel_operations::{Mode, Operation, Scope, Target};
+use laravel_operations as operations;
 
-pub struct GrantExportPermission;
+pub struct GrantExportPermission {}
 
-impl Operation for GrantExportPermission {
-    fn scope(&self) -> Scope {
-        Scope::Tenant
+impl operations::Operation for GrantExportPermission {
+    fn scope(&self) -> operations::Scope {
+        operations::Scope::Tenant
     }
 
-    fn mode(&self) -> Mode {
-        Mode::Automatic
+    fn mode(&self) -> operations::Mode {
+        operations::Mode::Automatic
     }
 
     fn tenants(&self) -> &[&str] {
         &[]
     }
 
-    async fn process(&self, _target: &Target) -> laravel::Result<()> {
+    async fn process(&self, _target: &operations::Target) -> laravel::Result<()> {
         Ok(())
     }
 }
 
 pub fn operation() -> GrantExportPermission {
-    GrantExportPermission
+    GrantExportPermission {}
 }
 ```
 
@@ -115,15 +130,17 @@ the type name). Included files can't use `//!` comments or inner attributes.
 
 | Command | What it does |
 |---|---|
-| `operations:process` | Runs the pending automatic operations: central first, then each tenant. A failure stops the operations after it on that target and the command fails; a central failure skips the tenants. `--tenants=` restricts the tenants visited. |
+| `operations:process` | Runs the pending automatic operations: central first, then each tenant. A failure stops the operations after it on that target and the command fails; a central failure skips the tenants, while a tenant whose context or tracking table can't be reached is reported and the other tenants still run. `--tenants=` restricts the tenants visited. |
 | `operations:process <name>` | Runs one operation (a path or `.rs` suffix is accepted). A manual tenant operation needs `--tenants=` and asks for confirmation unless `--force`. `--rerun` runs it again where it already ran; `--pretend` lists what would run. |
 | `operations:status [--pending] [--tenants=]` | Lists every operation per target with what ran and what is pending. |
 | `operations:make <name>` | Creates an operation from the stub and registers it before `// operations:make`. |
 
 `--tenants` repeats (`--tenants=acme --tenants=globex`) or takes commas (`--tenants=acme,globex`).
 An empty `--tenants=` is refused rather than read as every tenant. `--isolated` takes the
-`operations:process` lock in the default cache store and fails when another run holds it; the lock
-expires after `isolation_lock_minutes`.
+`operations:process` lock in the cache store `OPERATIONS_ISOLATION_STORE` names (the default store
+when unset) and fails when another run holds it; the lock expires after `isolation_lock_minutes`.
+The store must be shared by every process (database or redis): `--isolated` refuses `memory`, which
+each process keeps on its own and is laravel-rust's default `CACHE_STORE`.
 
 ## Configuration
 
@@ -132,9 +149,10 @@ The `OperationsConfig` section, read from the environment unless the app sets it
 
 | Field | Env | Default |
 |---|---|---|
-| `directory` | `OPERATIONS_DIRECTORY` | `database/operations` |
+| `directory` | `OPERATIONS_DIRECTORY` | `database/operations`, used only without a registry |
 | `registry` | `OPERATIONS_REGISTRY` | `src/operations.rs` |
 | `table` | `OPERATIONS_TABLE` | `one_time_operations` |
+| `isolation_store` | `OPERATIONS_ISOLATION_STORE` | the default cache store |
 | `isolation_lock_minutes` | `OPERATIONS_ISOLATION_LOCK_MINUTES` | `15` |
 
 ## Tenants
@@ -223,6 +241,22 @@ with two fake tenants that each have their own tracking table, and asserts with
 - Operations are Rust types compiled in through `operations!`, not files loaded at runtime;
   `operations:make` also edits the list.
 - The tracking table adds a `target` column (ids stay UUIDv7, as in PHP), so one table can serve
-  every tenant of a single database. Existing PHP rows migrate by adding `target`.
+  every tenant of a single database. See [Migrating PHP tracking tables](#migrating-php-tracking-tables).
 - No `vendor:publish`: the migration helper, the stub and the configuration section replace it.
 - No ready-made `StanclTenancyTargets`; tenancy plugs in through `OperationTargets` (see above).
+
+## Migrating PHP tracking tables
+
+The PHP table has `id`, `name` (unique), `mode` and `processed_at`, one table per target. Every read
+here filters on `target`, so rows without it look unprocessed and their operations would run again.
+For each existing tracking table, in one migration and before the first `operations:process`:
+
+1. Add `target` and fill it with the key of the target that table belongs to: `central` for the
+   central table, the tenant key (the value `OperationTargets::tenants` returns as `Target::key`)
+   for each tenant's table.
+2. Replace the unique index on `name` with one on `name` and `target`; with the old index, a table
+   shared by several tenants refuses the second tenant's record.
+3. To merge per-tenant tables into one shared table, copy the rows with their `target` filled in
+   step 1, then point `tracking_table` at the shared table.
+
+Run `operations:status` afterwards: everything that already ran must show as `processed`.

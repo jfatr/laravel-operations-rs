@@ -1,12 +1,13 @@
 //! The `operations:process`, `operations:status` and `operations:make` console commands.
 
+use crate::registry_source::{RegistryTarget, add_entry, registry_target};
 use crate::{
     Error, Mode, OperationLog, Operations, OperationsConfig, RegisteredOperation, Target,
     applies_to, pending, runner,
 };
+use laravel::config::cache::StoreConfig;
 use laravel::console::{Command, Commands, Console, clap};
 use laravel::time::ToSpan;
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// Name of the cache lock `operations:process --isolated` takes.
@@ -73,10 +74,13 @@ impl Command for ProcessOperations {
         if !self.isolated {
             return self.process(console, &operations, &config).await;
         }
-        let lock = laravel::cache::lock(
-            ISOLATION_LOCK,
-            i64::from(config.isolation_lock_minutes).minutes(),
-        )?;
+        let lock = match isolation_store(&config) {
+            Ok(store) => laravel::cache::store(&store)?.lock(
+                ISOLATION_LOCK,
+                i64::from(config.isolation_lock_minutes).minutes(),
+            ),
+            Err(error) => return refuse(console, error.into()),
+        };
         let status = lock
             .get(|| self.process(console, &operations, &config))
             .await?;
@@ -85,6 +89,36 @@ impl Command for ProcessOperations {
         } else {
             console.error(Error::Locked.to_string());
             Ok(1)
+        }
+    }
+}
+
+/// The store `--isolated` locks in, refusing one whose lock isn't shared between processes: each
+/// process has its own `memory` store, so its lock would isolate nothing. A failover store takes
+/// every lock in its first store, so that is the store judged.
+fn isolation_store(config: &OperationsConfig) -> Result<String, Error> {
+    let cache = &laravel::config().cache;
+    let name = config
+        .isolation_store
+        .clone()
+        .unwrap_or_else(|| cache.default.clone());
+    let mut lock_store = name.clone();
+    let mut visited = Vec::new();
+    loop {
+        if visited.contains(&lock_store) {
+            return Err(Error::IsolationNeedsSharedStore(name, lock_store));
+        }
+        visited.push(lock_store.clone());
+        match cache.stores.get(&lock_store) {
+            None => return Err(Error::UnknownIsolationStore(lock_store)),
+            Some(StoreConfig::Memory | StoreConfig::Discard) => {
+                return Err(Error::IsolationNeedsSharedStore(name, lock_store));
+            }
+            Some(StoreConfig::Failover(failover)) => match failover.stores.first() {
+                Some(first) => lock_store.clone_from(first),
+                None => return Err(Error::IsolationNeedsSharedStore(name, lock_store)),
+            },
+            Some(_) => return Ok(name),
         }
     }
 }
@@ -174,7 +208,7 @@ impl ProcessOperations {
         }
 
         for tenant in tenants {
-            targets
+            let result = targets
                 .run(
                     tenant,
                     Box::pin(async {
@@ -199,7 +233,8 @@ impl ProcessOperations {
                         Ok(())
                     }),
                 )
-                .await?;
+                .await;
+            Self::visit_tenant(console, outcome, tenant, result);
         }
 
         if outcome.manual_pending > 0 {
@@ -265,7 +300,7 @@ impl ProcessOperations {
         }
 
         for target in &selected {
-            targets
+            let result = targets
                 .run(
                     target,
                     Box::pin(async {
@@ -282,9 +317,29 @@ impl ProcessOperations {
                         Ok(())
                     }),
                 )
-                .await?;
+                .await;
+            if target.is_central() {
+                result?;
+            } else {
+                Self::visit_tenant(console, outcome, target, result);
+            }
         }
         Ok(())
+    }
+
+    /// Settle one tenant's visit: an error there (entering its context, reading its tracking
+    /// table) fails the run and is reported, but the other tenants are still visited.
+    fn visit_tenant(
+        console: &mut Console,
+        outcome: &mut Outcome,
+        tenant: &Target,
+        result: laravel::Result<()>,
+    ) {
+        if let Err(error) = result {
+            outcome.failed = true;
+            console.error(format!("Tenant {} failed: {error}", tenant.key()));
+            laravel::report(error);
+        }
     }
 
     /// Run one operation and print how it went; `false` when it failed.
@@ -432,15 +487,18 @@ impl MakeOperation {
         let base_path = laravel::config().app.base_path.clone();
         match make(&base_path, &config, &self.name, laravel::now().timestamp()) {
             Ok(made) => {
-                console.info(format!("Operation [{}] created.", made.name));
-                if made.registered {
-                    console.info(format!("Registered in {}.", made.registry.display()));
-                } else {
-                    console.warn(format!(
-                        "Add \"{}\" to the operations! list (no `{REGISTRY_MARKER}` line found in {}).",
+                console.info(format!(
+                    "Operation [{}] created at {}.",
+                    made.name,
+                    made.path.display()
+                ));
+                match &made.unregistered {
+                    None => console.info(format!("Registered in {}.", made.registry.display())),
+                    Some(reason) => console.warn(format!(
+                        "Add \"{}\" to the operations! list by hand: {reason} in {}.",
                         made.name,
                         made.registry.display()
-                    ));
+                    )),
                 }
                 Ok(0)
             }
@@ -453,8 +511,10 @@ impl MakeOperation {
 #[derive(Debug)]
 struct Made {
     name: String,
+    path: PathBuf,
     registry: PathBuf,
-    registered: bool,
+    /// Why the operation wasn't added to the registry, when it wasn't.
+    unregistered: Option<String>,
 }
 
 fn resolve(base_path: &Path, path: &str) -> PathBuf {
@@ -498,7 +558,8 @@ fn studly(snake: &str) -> String {
             })
         })
         .collect();
-    if studly.starts_with(|character: char| character.is_ascii_digit()) {
+    // A leading digit isn't an identifier, and `Self` is the one capitalised keyword.
+    if studly.starts_with(|character: char| character.is_ascii_digit()) || studly == "Self" {
         format!("Operation{studly}")
     } else {
         studly
@@ -516,7 +577,48 @@ fn make(
         return Err(Error::InvalidName(name.to_owned()).into());
     }
     let name = format!("{}_{snake}", now.strftime("%Y_%m_%d_%H%M%S"));
-    let directory = resolve(base_path, &config.directory);
+
+    // The registry's `operations!` literal is what the compiler includes, so it wins over the
+    // configured directory, which only applies when no list's directory can be read. A new
+    // operation is only registered in the list whose directory it was written to.
+    let registry = resolve(base_path, &config.registry);
+    let contents = std::fs::read_to_string(&registry).ok();
+    let target = contents.as_deref().map_or(
+        RegistryTarget::Unlisted { directory: None },
+        registry_target,
+    );
+    let (directory, insertion, unregistered) = match target {
+        RegistryTarget::Listed {
+            directory,
+            insertion,
+            ..
+        } => (Some(directory), Some(insertion), None),
+        RegistryTarget::Unreadable(reason) => (
+            None,
+            None,
+            Some(format!("`{REGISTRY_MARKER}` was found but {reason}")),
+        ),
+        RegistryTarget::Escaped(directory) => {
+            return Err(Error::EscapedRegistryDirectory(directory.to_owned()).into());
+        }
+        RegistryTarget::Unlisted { directory } => (
+            directory,
+            None,
+            Some(if contents.is_some() {
+                format!("no `{REGISTRY_MARKER}` line found")
+            } else {
+                "the registry file doesn't exist".to_owned()
+            }),
+        ),
+    };
+    let directory = match directory {
+        Some(directory) if Path::new(directory).is_absolute() => {
+            return Err(Error::AbsoluteRegistryDirectory(directory.to_owned()).into());
+        }
+        Some(directory) => base_path.join(directory),
+        None => resolve(base_path, &config.directory),
+    };
+
     let path = directory.join(format!("{name}.rs"));
     if path.exists() {
         return Err(Error::AlreadyExists(name).into());
@@ -530,26 +632,22 @@ fn make(
     std::fs::create_dir_all(&directory)?;
     std::fs::write(&path, stub.replace("{{ struct }}", &studly(&snake)))?;
 
-    let registry = resolve(base_path, &config.registry);
-    let registered = match std::fs::read_to_string(&registry) {
-        Ok(contents) => match contents.find(REGISTRY_MARKER) {
-            Some(marker) => {
-                let line_start = contents[..marker].rfind('\n').map_or(0, |index| index + 1);
-                let indent = &contents[line_start..marker];
-                let mut updated = contents[..line_start].to_owned();
-                let _ = writeln!(updated, "{indent}\"{name}\",");
-                updated.push_str(&contents[line_start..]);
-                std::fs::write(&registry, updated)?;
-                true
+    let mut unregistered = unregistered;
+    if let (Some(contents), Some(insertion)) = (&contents, insertion) {
+        match add_entry(contents, &insertion, &name) {
+            Some(updated) => std::fs::write(&registry, updated)?,
+            None => {
+                unregistered = Some(format!(
+                    "the list's layout around `{REGISTRY_MARKER}` can't be extended safely"
+                ));
             }
-            None => false,
-        },
-        Err(_) => false,
-    };
+        }
+    }
     Ok(Made {
         name,
+        path,
         registry,
-        registered,
+        unregistered,
     })
 }
 
@@ -564,5 +662,7 @@ mod tests {
         assert_eq!(snake("seedV2Data"), "seed_v2_data");
         assert_eq!(studly("grant_export_permission"), "GrantExportPermission");
         assert_eq!(studly("2fa_backfill"), "Operation2faBackfill");
+        assert_eq!(studly("self"), "OperationSelf");
+        assert_eq!(studly("target"), "Target");
     }
 }

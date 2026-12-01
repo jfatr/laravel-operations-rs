@@ -1,6 +1,7 @@
 //! What an operation is: its scope, its mode, the tenants it is restricted to and its work.
 
 use crate::{BoxFuture, Target};
+use laravel::time::{Timestamp, civil, tz};
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
@@ -187,16 +188,23 @@ impl RegisteredOperation {
         self.scope() == Scope::Central
     }
 
-    /// When the operation was written, as its `YYYY_MM_DD_HHMMSS` UTC name prefix, or `None` when
-    /// the name doesn't start with one.
+    /// When the operation was written, read from its `YYYY_MM_DD_HHMMSS` name prefix in UTC, or
+    /// `None` when the name doesn't start with a valid one.
     #[must_use]
-    pub fn written_at(&self) -> Option<&str> {
+    pub fn written_at(&self) -> Option<Timestamp> {
         let prefix = self.name.get(..TIMESTAMP_LENGTH)?;
-        let valid = prefix.bytes().enumerate().all(|(index, byte)| match index {
+        let shaped = prefix.bytes().enumerate().all(|(index, byte)| match index {
             4 | 7 | 10 => byte == b'_',
             _ => byte.is_ascii_digit(),
         });
-        valid.then_some(prefix)
+        if !shaped {
+            return None;
+        }
+        civil::DateTime::strptime("%Y_%m_%d_%H%M%S", prefix)
+            .ok()?
+            .to_zoned_datetime(tz::TimeZone::UTC)
+            .ok()
+            .map(|written_at| written_at.timestamp())
     }
 
     /// Whether the operation targets the target, ignoring when the target was created.
