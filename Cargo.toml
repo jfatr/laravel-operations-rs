@@ -1,6 +1,6 @@
 [package]
 name = "laravel-operations"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 description = "One-time data operations tracked like migrations for Laravel for Rust, inspired by TimoKoerber/laravel-one-time-operations"
@@ -21,7 +21,7 @@ database-postgres = ["laravel/database-postgres"]
 database-mysql = ["laravel/database-mysql"]
 
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.1", default-features = false }
+laravel = { package = "laravel-rust", version = "0.2", default-features = false }
 thiserror = "2"
 
 [dev-dependencies]

@@ -1,7 +1,7 @@
 # laravel-operations
 
 One-time data operations for [Laravel for Rust](https://github.com/laravel/rust-framework)
-(`laravel-rust` 0.1), tracked like migrations: adding or revoking permissions, re-running a seeder
+(`laravel-rust` 0.2), tracked like migrations: adding or revoking permissions, re-running a seeder
 that changed, backfills. A port of a Laravel one-time operations package (inspired by
 TimoKoerber/laravel-one-time-operations).
 
@@ -12,8 +12,8 @@ deploy runs the pending ones. Works with or without tenants.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.1" }
-laravel-operations = "0.1"
+laravel = { package = "laravel-rust", version = "0.2" }
+laravel-operations = "0.2"
 ```
 
 The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick yours with
@@ -63,7 +63,7 @@ The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick you
 
    then set `CACHE_STORE=database`, or `OPERATIONS_ISOLATION_STORE=database` to lock there while
    the app caches elsewhere. A `redis` store needs no table, but needs laravel-rust's `redis`
-   feature (`laravel = { package = "laravel-rust", version = "0.1", features = ["redis"] }`):
+   feature (`laravel = { package = "laravel-rust", version = "0.2", features = ["redis"] }`):
    without it the store fails on first use.
 
 5. Add `operations:process --isolated` to the deploy, after `migrate`.

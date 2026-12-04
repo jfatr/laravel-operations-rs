@@ -7,6 +7,8 @@ use laravel::time::Timestamp;
 use laravel_operations::{BoxFuture, Error, OperationTargets, Operations, Target};
 use std::sync::Mutex;
 
+laravel::db::migrations!(fn migrations = "tests/migrations");
+
 /// What operations ran, as `name@target`, and the target `FakeTenantTargets::run` entered.
 #[derive(Debug, Default)]
 pub struct Audit {
@@ -171,7 +173,7 @@ pub fn configured(
         .with_services(|services| {
             services.instance(Audit::default());
         })
-        .with_migrations(laravel::db::migrations!("tests/migrations"))
+        .with_migrations(migrations())
         .create()
 }
 
