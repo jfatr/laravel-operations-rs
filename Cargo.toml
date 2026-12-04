@@ -4,10 +4,11 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 description = "One-time data operations tracked like migrations for Laravel for Rust, inspired by TimoKoerber/laravel-one-time-operations"
+repository = "https://github.com/jfatr/laravel-operations-rs"
+readme = "README.md"
 license = "MIT"
 keywords = ["laravel", "operations", "migrations", "deploy", "tenancy"]
 categories = ["web-programming", "database"]
-publish = false
 
 [lib]
 name = "laravel_operations"

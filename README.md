@@ -13,7 +13,7 @@ deploy runs the pending ones. Works with or without tenants.
 ```toml
 [dependencies]
 laravel = { package = "laravel-rust", version = "0.1" }
-laravel-operations = { path = "../laravel-operations-rs" } # not published
+laravel-operations = "0.1"
 ```
 
 The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick yours with
