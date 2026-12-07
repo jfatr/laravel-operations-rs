@@ -1,5 +1,5 @@
 //! One-time data operations for [Laravel for Rust](https://crates.io/crates/laravel-rust),
-//! tracked like migrations: a port of a Laravel one-time operations package.
+//! tracked like migrations: a port of `timokoerber/laravel-one-time-operations`.
 //!
 //! An operation is a type implementing [`Operation`], kept in its own timestamped file such as
 //! `database/operations/2026_10_07_134934_fill_acme_billing_address.rs` and compiled in with
@@ -13,6 +13,7 @@
 mod commands;
 mod config;
 mod error;
+mod job;
 mod log;
 mod operation;
 mod provider;
@@ -22,16 +23,17 @@ mod runner;
 mod targets;
 
 pub use commands::{
-    ISOLATION_LOCK, MakeOperation, OperationsStatus, ProcessOperations, REGISTRY_MARKER, STUB,
-    register_commands,
+    ESSENTIAL_STUB, ISOLATION_LOCK, MakeOperation, OperationsStatus, ProcessOperations,
+    REGISTRY_MARKER, STUB, ShowOperations, register_commands,
 };
 pub use config::OperationsConfig;
 pub use error::Error;
+pub use job::ProcessOperationJob;
 pub use log::{OperationLog, migrate};
 pub use operation::{Mode, Operation, RegisteredOperation, Scope};
 pub use provider::{OperationsServiceProvider, service_provider};
 pub use registry::Operations;
-pub use runner::{applies_to, pending, run};
+pub use runner::{Dispatch, applies_to, pending, process, run};
 pub use targets::{OperationTargets, SingleDatabaseTargets, Target};
 
 /// A boxed, sendable future, as [`OperationTargets`] takes and returns.

@@ -45,6 +45,15 @@ pub enum Error {
         "operations:process --isolated: no cache store is named \"{0}\"; check OPERATIONS_ISOLATION_STORE and CACHE_STORE."
     )]
     UnknownIsolationStore(String),
+    /// `--tag` was given an empty tag.
+    #[error("Abort! Do not provide empty tags!")]
+    EmptyTag,
+    /// `--sync` and `--async` were both given.
+    #[error("Abort! Process either with --sync or --async.")]
+    SyncAndAsync,
+    /// `operations:show` got a filter other than `pending`, `processed` or `disposed`.
+    #[error("Given filter is not valid. Allowed filters: pending|processed|disposed")]
+    InvalidFilter,
     /// Another `operations:process --isolated` holds the lock.
     #[error("Another operations:process run is in progress; try again once it finishes.")]
     Locked,
