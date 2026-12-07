@@ -13,12 +13,13 @@ use std::path::{Path, PathBuf};
 /// Name of the cache lock `operations:process --isolated` takes.
 pub const ISOLATION_LOCK: &str = "operations:process";
 
-/// Register the three commands. [`service_provider`](crate::service_provider) calls it; call it
+/// Register the four commands. [`service_provider`](crate::service_provider) calls it; call it
 /// yourself only when registering the [`Operations`] service by hand.
 pub fn register_commands(commands: &mut Commands) {
     commands
         .add::<ProcessOperations>()
         .add::<OperationsStatus>()
+        .add::<ShowOperations>()
         .add::<MakeOperation>();
 }
 
@@ -65,6 +66,21 @@ pub struct ProcessOperations {
     /// Fail when another run holds the lock, which expires after `isolation_lock_minutes`.
     #[arg(long)]
     isolated: bool,
+    /// Process without recording the operations as processed, so they can run again.
+    #[arg(long)]
+    test: bool,
+    /// Push every operation to the queue, whatever the operation says.
+    #[arg(long = "async")]
+    force_async: bool,
+    /// Run every operation here, whatever the operation says.
+    #[arg(long = "sync")]
+    force_sync: bool,
+    /// The queue asynchronous operations are pushed to.
+    #[arg(long)]
+    queue: Option<String>,
+    /// Process only the pending operations with one of these tags (repeat it).
+    #[arg(long = "tag")]
+    tags: Vec<String>,
 }
 
 impl Command for ProcessOperations {
@@ -138,6 +154,15 @@ impl ProcessOperations {
         config: &OperationsConfig,
     ) -> laravel::Result<u8> {
         let result = async {
+            if self.tags.iter().any(|tag| tag.trim().is_empty()) {
+                return Err(Error::EmptyTag.into());
+            }
+            if self.force_async && self.force_sync {
+                return Err(Error::SyncAndAsync.into());
+            }
+            if self.test {
+                console.warn("Testmode! Operation won't be tagged as `processed`");
+            }
             let keys = tenant_keys(&self.tenants)?;
             let tenants = operations.target_resolver().tenants(&keys).await?;
             let mut outcome = Outcome::default();
@@ -170,6 +195,41 @@ impl ProcessOperations {
         }
     }
 
+    /// The operations with one of the `--tag` tags, or all of them without `--tag`.
+    fn tagged<'a>(&self, operations: Vec<&'a RegisteredOperation>) -> Vec<&'a RegisteredOperation> {
+        if self.tags.is_empty() {
+            return operations;
+        }
+        operations
+            .into_iter()
+            .filter(|operation| {
+                operation
+                    .tag()
+                    .is_some_and(|tag| self.tags.iter().any(|wanted| wanted == tag))
+            })
+            .collect()
+    }
+
+    /// Whether the operation goes to the queue on this run, and to which queue.
+    fn dispatch(&self, operation: &RegisteredOperation) -> runner::Dispatch {
+        let asynchronous = if self.force_async {
+            true
+        } else if self.force_sync {
+            false
+        } else {
+            operation.is_async()
+        };
+        if asynchronous {
+            runner::Dispatch::Async(
+                self.queue
+                    .clone()
+                    .or_else(|| operation.queue().map(ToOwned::to_owned)),
+            )
+        } else {
+            runner::Dispatch::Sync
+        }
+    }
+
     async fn process_pending(
         &self,
         console: &mut Console,
@@ -190,7 +250,7 @@ impl ProcessOperations {
                         console.warn("Central tracking table is missing, run the migrations; central operations skipped.");
                         return Ok(());
                     }
-                    for operation in pending(operations, &log, &central, Mode::Automatic).await? {
+                    for operation in self.tagged(pending(operations, &log, &central, Mode::Automatic).await?) {
                         if !self.run_operation(console, operation, &log, &central, false, outcome).await {
                             central_failed = true;
                             return Ok(());
@@ -220,7 +280,9 @@ impl ProcessOperations {
                             ));
                             return Ok(());
                         }
-                        for operation in pending(operations, &log, tenant, Mode::Automatic).await? {
+                        for operation in
+                            self.tagged(pending(operations, &log, tenant, Mode::Automatic).await?)
+                        {
                             if !self
                                 .run_operation(console, operation, &log, tenant, false, outcome)
                                 .await
@@ -305,14 +367,22 @@ impl ProcessOperations {
                     target,
                     Box::pin(async {
                         let log = OperationLog::new(targets, target, &config.table);
-                        if !self.rerun && log.has(target, operation.name()).await? {
-                            console.line(format!(
-                                "{} ALREADY PROCESSED, use --rerun",
+                        let mut rerun = self.rerun;
+                        if !rerun && log.has(target, operation.name()).await? {
+                            let question = format!(
+                                "{} was processed before. Process it again?",
                                 label(operation, target)
-                            ));
-                            return Ok(());
+                            );
+                            if self.pretend || !console.confirm(question).default(false).await? {
+                                console.line(format!(
+                                    "{} ALREADY PROCESSED, use --rerun",
+                                    label(operation, target)
+                                ));
+                                return Ok(());
+                            }
+                            rerun = true;
                         }
-                        self.run_operation(console, operation, &log, target, self.rerun, outcome)
+                        self.run_operation(console, operation, &log, target, rerun, outcome)
                             .await;
                         Ok(())
                     }),
@@ -357,9 +427,13 @@ impl ProcessOperations {
             console.line(format!("{label} WOULD RUN"));
             return true;
         }
-        match runner::run(operation, log, target, rerun).await {
+        let dispatch = self.dispatch(operation);
+        match runner::process(operation, log, target, rerun, &dispatch, !self.test).await {
             Ok(true) => {
-                console.line(format!("{label} DONE"));
+                console.line(match dispatch {
+                    runner::Dispatch::Sync => format!("{label} DONE"),
+                    runner::Dispatch::Async(_) => format!("{label} DISPATCHED"),
+                });
                 true
             }
             Ok(false) => {
@@ -460,12 +534,138 @@ impl OperationsStatus {
     }
 }
 
+/// List every one-time operation per target, PHP's `operations:show`: pending, processed, and
+/// disposed (recorded, but no longer registered).
+#[derive(Debug, clap::Parser)]
+#[command(name = "operations:show")]
+pub struct ShowOperations {
+    /// Only these statuses: pending, processed, disposed.
+    filter: Vec<String>,
+    /// Restrict the list to these tenants (repeat it, or separate keys with commas).
+    #[arg(long, value_delimiter = ',')]
+    tenants: Vec<String>,
+}
+
+const PENDING: &str = "pending";
+const PROCESSED: &str = "processed";
+const DISPOSED: &str = "disposed";
+
+impl Command for ShowOperations {
+    async fn handle(self, console: &mut Console) -> laravel::Result<u8> {
+        let operations = laravel::resolve::<Operations>().await?;
+        let config = OperationsConfig::current();
+        let result = async {
+            let filters: Vec<String> = self
+                .filter
+                .iter()
+                .map(|filter| filter.to_lowercase())
+                .collect();
+            if filters
+                .iter()
+                .any(|filter| ![PENDING, PROCESSED, DISPOSED].contains(&filter.as_str()))
+            {
+                return Err(Error::InvalidFilter.into());
+            }
+            let keys = tenant_keys(&self.tenants)?;
+            let targets = operations.target_resolver();
+            let tenants = targets.tenants(&keys).await?;
+            let mut rows = Vec::new();
+            for target in std::iter::once(targets.central()).chain(tenants) {
+                targets
+                    .run(
+                        &target,
+                        Box::pin(show_rows(
+                            &operations,
+                            &config,
+                            &target,
+                            &filters,
+                            &mut rows,
+                        )),
+                    )
+                    .await?;
+            }
+            Ok::<_, laravel::Error>(rows)
+        }
+        .await;
+        let rows = match result {
+            Ok(rows) => rows,
+            Err(error) => return refuse(console, error),
+        };
+        if rows.is_empty() {
+            console.info("No operations found.");
+        } else {
+            console.table(
+                ["Operation", "Target", "Status", "Processed at", "Tag"],
+                rows,
+            );
+        }
+        Ok(0)
+    }
+}
+
+async fn show_rows(
+    operations: &Operations,
+    config: &OperationsConfig,
+    target: &Target,
+    filters: &[String],
+    rows: &mut Vec<[String; 5]>,
+) -> laravel::Result<()> {
+    let log = OperationLog::new(operations.target_resolver(), target, &config.table);
+    if !log.is_tracked().await? {
+        return Ok(());
+    }
+    let wanted = |status: &str| filters.is_empty() || filters.iter().any(|filter| filter == status);
+    let processed = log.processed(target).await?;
+    let at = |time: &laravel::time::Timestamp| time.strftime("%Y-%m-%d %H:%M:%S").to_string();
+    let mut disposed: Vec<_> = processed
+        .iter()
+        .filter(|(name, _)| operations.find(name).is_none())
+        .collect();
+    disposed.sort();
+    if wanted(DISPOSED) {
+        for (name, time) in disposed {
+            rows.push([
+                name.clone(),
+                target.key().to_owned(),
+                DISPOSED.to_owned(),
+                at(time),
+                String::new(),
+            ]);
+        }
+    }
+    for operation in operations.all() {
+        let processed_at = processed.get(operation.name());
+        if processed_at.is_none() && !applies_to(operation, target, false) {
+            continue;
+        }
+        let status = if processed_at.is_some() {
+            PROCESSED
+        } else {
+            PENDING
+        };
+        if !wanted(status) {
+            continue;
+        }
+        rows.push([
+            operation.name().to_owned(),
+            target.key().to_owned(),
+            status.to_owned(),
+            processed_at.map_or_else(String::new, at),
+            operation.tag().unwrap_or_default().to_owned(),
+        ]);
+    }
+    Ok(())
+}
+
 /// Create a timestamped one-time operation file.
 #[derive(Debug, clap::Parser)]
-#[command(name = "operations:make")]
+#[command(name = "operations:make", visible_alias = "make:operation")]
 pub struct MakeOperation {
     /// Snake or camel case name of the operation.
     name: String,
+    /// Write only `process`, leaving every setting at its default.
+    #[arg(short, long)]
+    essential: bool,
 }
 
 /// The line `operations:make` inserts new operations before, in the registry file.
@@ -474,6 +674,10 @@ pub const REGISTRY_MARKER: &str = "// operations:make";
 /// The stub `operations:make` writes; `{{ struct }}` becomes the operation's type name. Publish a
 /// copy at `stubs/operation.stub` in the application to customise it.
 pub const STUB: &str = include_str!("../stubs/operation.stub");
+
+/// The stub `operations:make --essential` writes: only `process`. Publish a copy at
+/// `stubs/operation-essential.stub` in the application to customise it.
+pub const ESSENTIAL_STUB: &str = include_str!("../stubs/operation-essential.stub");
 
 impl Command for MakeOperation {
     fn handle(self, console: &mut Console) -> impl Future<Output = laravel::Result<u8>> + Send {
@@ -485,7 +689,13 @@ impl MakeOperation {
     fn make(&self, console: &mut Console) -> laravel::Result<u8> {
         let config = OperationsConfig::current();
         let base_path = laravel::config().app.base_path.clone();
-        match make(&base_path, &config, &self.name, laravel::now().timestamp()) {
+        match make(
+            &base_path,
+            &config,
+            &self.name,
+            self.essential,
+            laravel::now().timestamp(),
+        ) {
             Ok(made) => {
                 console.info(format!(
                     "Operation [{}] created at {}.",
@@ -570,6 +780,7 @@ fn make(
     base_path: &Path,
     config: &OperationsConfig,
     name: &str,
+    essential: bool,
     now: laravel::time::Timestamp,
 ) -> laravel::Result<Made> {
     let snake = snake(name);
@@ -623,11 +834,16 @@ fn make(
     if path.exists() {
         return Err(Error::AlreadyExists(name).into());
     }
-    let published = base_path.join("stubs/operation.stub");
+    let (published, bundled) = if essential {
+        ("stubs/operation-essential.stub", ESSENTIAL_STUB)
+    } else {
+        ("stubs/operation.stub", STUB)
+    };
+    let published = base_path.join(published);
     let stub = if published.exists() {
         std::fs::read_to_string(&published)?
     } else {
-        STUB.to_owned()
+        bundled.to_owned()
     };
     std::fs::create_dir_all(&directory)?;
     std::fs::write(&path, stub.replace("{{ struct }}", &studly(&snake)))?;

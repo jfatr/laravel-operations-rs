@@ -1,4 +1,5 @@
-//! What an operation is: its scope, its mode, the tenants it is restricted to and its work.
+//! What an operation is: its scope, its mode, the tenants it is restricted to, how it is
+//! dispatched, its tag and its work.
 
 use crate::{BoxFuture, Target};
 use laravel::time::{Timestamp, civil, tz};
@@ -91,6 +92,30 @@ pub trait Operation: Send + Sync + 'static {
         &[]
     }
 
+    /// Whether `operations:process` pushes the operation to the queue instead of running it, PHP's
+    /// `$async`. Defaults to `false`: PHP defaults to `true`, but here a synchronous run records
+    /// the operation in the same transaction as its changes, so a failure leaves no record.
+    /// `--async` and `--sync` override it for a run.
+    ///
+    /// An asynchronous operation is recorded when it is queued, as in PHP: the job is held until
+    /// that record commits, and a job that fails later stays recorded (retry it with
+    /// `queue:retry`, or run the operation again with `--rerun`).
+    fn is_async(&self) -> bool {
+        false
+    }
+
+    /// The queue an asynchronous run is pushed to, PHP's `$queue`. `None`, the default, uses the
+    /// queue the connection chooses. `--queue` overrides it for a run.
+    fn queue(&self) -> Option<&str> {
+        None
+    }
+
+    /// A tag `operations:process --tag` filters the deploy run by, PHP's `$tag`. `None` by
+    /// default.
+    fn tag(&self) -> Option<&str> {
+        None
+    }
+
     /// The work. It runs inside the target's context ([`OperationTargets::run`](crate::OperationTargets::run))
     /// and inside the database transaction that records it, so a failure leaves no record behind.
     fn process(&self, target: &Target) -> impl Future<Output = laravel::Result<()>> + Send;
@@ -101,6 +126,9 @@ pub(crate) trait ErasedOperation: Send + Sync {
     fn scope(&self) -> Scope;
     fn mode(&self) -> Mode;
     fn tenants(&self) -> &[&str];
+    fn is_async(&self) -> bool;
+    fn queue(&self) -> Option<&str>;
+    fn tag(&self) -> Option<&str>;
     fn process<'a>(&'a self, target: &'a Target) -> BoxFuture<'a, laravel::Result<()>>;
 }
 
@@ -115,6 +143,18 @@ impl<O: Operation> ErasedOperation for O {
 
     fn tenants(&self) -> &[&str] {
         Operation::tenants(self)
+    }
+
+    fn is_async(&self) -> bool {
+        Operation::is_async(self)
+    }
+
+    fn queue(&self) -> Option<&str> {
+        Operation::queue(self)
+    }
+
+    fn tag(&self) -> Option<&str> {
+        Operation::tag(self)
     }
 
     fn process<'a>(&'a self, target: &'a Target) -> BoxFuture<'a, laravel::Result<()>> {
@@ -137,6 +177,9 @@ impl fmt::Debug for RegisteredOperation {
             .field("scope", &self.scope())
             .field("mode", &self.mode())
             .field("tenants", &self.tenants())
+            .field("is_async", &self.is_async())
+            .field("queue", &self.queue())
+            .field("tag", &self.tag())
             .finish_non_exhaustive()
     }
 }
@@ -174,6 +217,24 @@ impl RegisteredOperation {
     #[must_use]
     pub fn tenants(&self) -> &[&str] {
         self.operation.tenants()
+    }
+
+    /// See [`Operation::is_async`].
+    #[must_use]
+    pub fn is_async(&self) -> bool {
+        self.operation.is_async()
+    }
+
+    /// See [`Operation::queue`].
+    #[must_use]
+    pub fn queue(&self) -> Option<&str> {
+        self.operation.queue()
+    }
+
+    /// See [`Operation::tag`].
+    #[must_use]
+    pub fn tag(&self) -> Option<&str> {
+        self.operation.tag()
     }
 
     /// Whether the operation only runs when named.

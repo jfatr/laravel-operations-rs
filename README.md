@@ -2,11 +2,15 @@
 
 One-time data operations for [Laravel for Rust](https://github.com/laravel/rust-framework)
 (`laravel-rust` 0.2), tracked like migrations: adding or revoking permissions, re-running a seeder
-that changed, backfills. A port of a Laravel one-time operations package (inspired by
-TimoKoerber/laravel-one-time-operations).
+that changed, backfills. A port of
+[TimoKoerber/laravel-one-time-operations](https://github.com/TimoKoerber/laravel-one-time-operations):
+its operation settings (`$async`, `$queue`, `$tag`), its commands (`operations:process`,
+`operations:show`, `operations:make`) and their options. See
+[Coverage of the PHP package](#coverage-of-the-php-package).
 
-Each operation runs once per target, is recorded in the same transaction as its change, and the
-deploy runs the pending ones. Works with or without tenants.
+Each operation runs once per target and the deploy runs the pending ones, here or on the queue. A
+synchronous run is recorded in the same transaction as its change. On top of the PHP package it
+adds tenants and manual operations. Works with or without tenants.
 
 ## Install
 
@@ -100,6 +104,18 @@ impl operations::Operation for GrantExportPermission {
         &[]
     }
 
+    fn is_async(&self) -> bool {
+        false
+    }
+
+    fn queue(&self) -> ::core::option::Option<&str> {
+        None
+    }
+
+    fn tag(&self) -> ::core::option::Option<&str> {
+        None
+    }
+
     async fn process(&self, _target: &operations::Target) -> laravel::Result<()> {
         Ok(())
     }
@@ -115,6 +131,12 @@ pub fn operation() -> GrantExportPermission {
 | `scope` | `Central` / `Tenant` | Runs once centrally, or once in each tenant. Without tenants both run once in the app database. |
 | `tenants` | tenant keys, or empty | Restricts a `Tenant` operation to those tenants; empty targets every tenant. Without tenants, a restricted operation never runs. |
 | `mode` | `Automatic` / `Manual` | `Automatic` runs on `operations:process`; `Manual` only when named. |
+| `is_async` | `false` / `true` | PHP's `$async`: `true` pushes a `ProcessOperationJob` to the queue instead of running it. `false` by default (PHP: `true`), see below. |
+| `queue` | a queue name, or `None` | PHP's `$queue`: the queue an asynchronous run is pushed to; `None` lets the connection choose. |
+| `tag` | a tag, or `None` | PHP's `$tag`: `operations:process --tag` runs only the operations with one of the given tags. |
+
+`operations:make --essential` (or `-e`) writes only `process`, leaving every setting at its
+default, as PHP's essential stub does.
 
 `process` gets the [`Target`] it runs in. It runs inside the target's context and inside the
 transaction that records it: queries on the default connection join that transaction, so a
@@ -122,6 +144,17 @@ failing operation leaves neither its changes nor a record behind and runs again 
 
 A tenant created after an operation's timestamp is skipped on the bulk run, since its seeders are
 expected to carry the change; naming it with `--tenants` runs the operation there anyway.
+
+### Asynchronous operations
+
+An asynchronous operation is recorded when it is queued, as in PHP. The job is pushed in the
+transaction that records it, and the queue holds it until that transaction commits, so a run that
+fails to record pushes nothing. The worker finds the operation by name in the registered
+`Operations`, enters the target's context and runs `process` in a database transaction. A job that
+fails stays recorded: retry it with `queue:retry`, or run the operation again with `--rerun`.
+
+The default is synchronous, unlike PHP, so a failing operation leaves neither its changes nor a
+record behind. Return `true` from `is_async`, or pass `--async`, to queue it.
 
 Customise the generated file by publishing `stubs/operation.stub` in the app (`{{ struct }}` is
 the type name). Included files can't use `//!` comments or inner attributes.
@@ -131,9 +164,14 @@ the type name). Included files can't use `//!` comments or inner attributes.
 | Command | What it does |
 |---|---|
 | `operations:process` | Runs the pending automatic operations: central first, then each tenant. A failure stops the operations after it on that target and the command fails; a central failure skips the tenants, while a tenant whose context or tracking table can't be reached is reported and the other tenants still run. `--tenants=` restricts the tenants visited. |
-| `operations:process <name>` | Runs one operation (a path or `.rs` suffix is accepted). A manual tenant operation needs `--tenants=` and asks for confirmation unless `--force`. `--rerun` runs it again where it already ran; `--pretend` lists what would run. |
-| `operations:status [--pending] [--tenants=]` | Lists every operation per target with what ran and what is pending. |
-| `operations:make <name>` | Creates an operation from the stub and registers it before `// operations:make`. |
+| `operations:process <name>` | Runs one operation (a path or `.rs` suffix is accepted). A manual tenant operation needs `--tenants=` and asks for confirmation unless `--force`. Where it already ran, it asks whether to process it again; `--rerun` does so without asking. `--pretend` lists what would run. |
+| `operations:process --tag=<tag>` | Runs only the pending operations with one of the tags (repeat it). An empty tag is refused. |
+| `operations:process --async` / `--sync` | Queues, or runs here, every operation, whatever `is_async` says. Both together are refused. |
+| `operations:process --queue=<queue>` | The queue asynchronous operations go to, instead of their `queue`. |
+| `operations:process --test` | Processes the operations without recording them, so they stay pending. |
+| `operations:show [pending] [processed] [disposed] [--tenants=]` | Lists every operation per target with its status, when it ran and its tag. `disposed` are operations recorded but no longer registered. |
+| `operations:status [--pending] [--tenants=]` | Lists every operation per target with its mode and what ran. |
+| `operations:make <name> [--essential]` | Creates an operation from the stub and registers it before `// operations:make`. `make:operation` is an alias. |
 
 `--tenants` repeats (`--tenants=acme --tenants=globex`) or takes commas (`--tenants=acme,globex`).
 An empty `--tenants=` is refused rather than read as every tenant. `--isolated` takes the
@@ -236,10 +274,34 @@ The suite runs the commands with `#[laravel::test(app = sqlite)]` on a file-back
 with two fake tenants that each have their own tracking table, and asserts with
 `MakesConsoleRequests` and `InteractsWithDatabase`.
 
+## Coverage of the PHP package
+
+| Feature of `timokoerber/laravel-one-time-operations` | Status |
+| --- | --- |
+| Operation files, timestamped, run once and recorded in a tracking table | done (compiled in with `operations!`) |
+| `$async`, `$queue`, `$tag` | done (`is_async`, `queue`, `tag`; `is_async` defaults to `false`) |
+| `OneTimeOperationProcessJob` | done (`ProcessOperationJob`) |
+| `operations:process` and `operations:process <name>` | done |
+| Confirmation before processing a processed operation again | done (`--rerun` skips it) |
+| `--test`, `--async`, `--sync`, `--queue=`, `--tag=*` | done |
+| `--isolated` (`Isolatable`) | done (a cache lock; the store must be shared) |
+| `operations:show` with the `pending`, `processed` and `disposed` filters | done |
+| `operations:make` with `--essential` and the `make:operation` alias | done |
+| Published stubs | done (`stubs/operation.stub`, `stubs/operation-essential.stub`) |
+| `config/one-time-operations.php`: `directory`, `table` | done (`OperationsConfig`) |
+| `config/one-time-operations.php`: `connection` | not ported: records are written on the target's default connection, in the same transaction as the operation (use `OperationTargets` for tenants) |
+| `dispatched` column (`sync` / `async`) | not ported: the table has `mode` and `target` instead (see [Migrating PHP tracking tables](#migrating-php-tracking-tables)) |
+| `vendor:publish` of config and migration | not applicable: the section and the migration helper replace it |
+
+Additions: tenant and central targets, manual operations, `operations:status`, `--tenants`,
+`--pretend` and `--force`.
+
 ## Differences from the PHP package
 
 - Operations are Rust types compiled in through `operations!`, not files loaded at runtime;
   `operations:make` also edits the list.
+- Operations are synchronous by default (PHP: asynchronous), and a synchronous run records the
+  operation in the same transaction as its changes.
 - The tracking table adds a `target` column (ids stay UUIDv7, as in PHP), so one table can serve
   every tenant of a single database. See [Migrating PHP tracking tables](#migrating-php-tracking-tables).
 - No `vendor:publish`: the migration helper, the stub and the configuration section replace it.
@@ -247,16 +309,19 @@ with two fake tenants that each have their own tracking table, and asserts with
 
 ## Migrating PHP tracking tables
 
-The PHP table has `id`, `name` (unique), `mode` and `processed_at`, one table per target. Every read
-here filters on `target`, so rows without it look unprocessed and their operations would run again.
-For each existing tracking table, in one migration and before the first `operations:process`:
+The PHP package's table (`operations` by default) has an auto-increment `id`, `name`, `dispatched`
+and `processed_at`, one table per database. Here the table has a UUIDv7 `id`, `name`, `target`,
+`mode` and `processed_at`, unique on `name` and `target`, and every read filters on `target`, so
+the PHP rows can't be used as they are: their operations would run again. For each existing table,
+in one migration and before the first `operations:process`:
 
-1. Add `target` and fill it with the key of the target that table belongs to: `central` for the
-   central table, the tenant key (the value `OperationTargets::tenants` returns as `Target::key`)
-   for each tenant's table.
-2. Replace the unique index on `name` with one on `name` and `target`; with the old index, a table
-   shared by several tenants refuses the second tenant's record.
-3. To merge per-tenant tables into one shared table, copy the rows with their `target` filled in
-   step 1, then point `tracking_table` at the shared table.
+1. Create the new table with `laravel_operations::migrate` (under another name than the PHP
+   table, or rename the PHP table first).
+2. Copy each PHP row: a new `id` (`laravel::str::uuid7()`), its `name` and `processed_at`,
+   `mode` `automatic`, and `target` set to the key of the target the table belongs to: `central`
+   for the central database, the tenant key (the value `OperationTargets::tenants` returns as
+   `Target::key`) for a tenant's database. `dispatched` isn't kept.
+3. Point `OPERATIONS_TABLE` at the new table. To merge per-tenant tables into one shared table,
+   copy every tenant's rows into it with their `target` filled in step 2.
 
 Run `operations:status` afterwards: everything that already ran must show as `processed`.

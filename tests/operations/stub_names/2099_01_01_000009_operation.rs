@@ -19,6 +19,18 @@ impl operations::Operation for Operation {
         &[]
     }
 
+    fn is_async(&self) -> bool {
+        false
+    }
+
+    fn queue(&self) -> ::core::option::Option<&str> {
+        None
+    }
+
+    fn tag(&self) -> ::core::option::Option<&str> {
+        None
+    }
+
     async fn process(&self, _target: &operations::Target) -> laravel::Result<()> {
         Ok(())
     }

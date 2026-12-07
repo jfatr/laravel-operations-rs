@@ -175,6 +175,7 @@ fn the_stub_compiles_whatever_type_name_it_gets() {
         ("2099_01_01_000006_target", "Target"),
         ("2099_01_01_000007_some", "Some"),
         ("2099_01_01_000009_operation", "Operation"),
+        ("2099_01_01_000010_option", "Option"),
     ] {
         let fixture =
             std::fs::read_to_string(format!("tests/operations/stub_names/{file}.rs")).unwrap();
@@ -183,7 +184,7 @@ fn the_stub_compiles_whatever_type_name_it_gets() {
             laravel_operations::STUB.replace("{{ struct }}", name)
         );
     }
-    assert_eq!(stub_names().all().len(), 6);
+    assert_eq!(stub_names().all().len(), 7);
 }
 
 #[laravel::test]
