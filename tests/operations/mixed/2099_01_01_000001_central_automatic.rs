@@ -15,6 +15,10 @@ impl Operation for CentralAutomatic {
         &[]
     }
 
+    fn is_async(&self) -> bool {
+        false
+    }
+
     async fn process(&self, target: &Target) -> laravel::Result<()> {
         crate::support::record("central_automatic", target).await
     }

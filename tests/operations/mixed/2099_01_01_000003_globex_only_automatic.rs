@@ -15,6 +15,10 @@ impl Operation for GlobexOnlyAutomatic {
         &["globex"]
     }
 
+    fn is_async(&self) -> bool {
+        false
+    }
+
     async fn process(&self, target: &Target) -> laravel::Result<()> {
         crate::support::record("globex_only_automatic", target).await
     }

@@ -7,6 +7,10 @@ impl Operation for CentralFailing {
         Scope::Central
     }
 
+    fn is_async(&self) -> bool {
+        false
+    }
+
     async fn process(&self, target: &Target) -> laravel::Result<()> {
         crate::support::record("central_failing", target).await?;
         Err(laravel::Error::msg("Central exploded."))

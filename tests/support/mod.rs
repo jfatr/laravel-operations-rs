@@ -214,15 +214,16 @@ pub fn stub_names() -> Operations {
 
 /// Tagged, untagged and asynchronous central operations, without tenants.
 pub fn sqlite_parity() -> Application {
-    application(parity())
+    application(parity_operations())
 }
 
 /// [`sqlite_parity`] on the `sync` queue connection, which runs a job as soon as it is pushed.
 pub fn sqlite_parity_sync_queue() -> Application {
-    configured(parity(), &[("QUEUE_CONNECTION", "sync")], |_| {})
+    configured(parity_operations(), &[("QUEUE_CONNECTION", "sync")], |_| {})
 }
 
-fn parity() -> Operations {
+/// Tagged, untagged and asynchronous central operations.
+pub fn parity_operations() -> Operations {
     laravel_operations::operations!("tests/operations/parity" => [
         "2099_01_01_000001_billing_tagged",
         "2099_01_01_000002_untagged",

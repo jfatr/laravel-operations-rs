@@ -15,6 +15,10 @@ impl Operation for OlderThanTenants {
         &[]
     }
 
+    fn is_async(&self) -> bool {
+        false
+    }
+
     async fn process(&self, target: &Target) -> laravel::Result<()> {
         crate::support::record("older_than_tenants", target).await
     }

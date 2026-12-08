@@ -15,6 +15,10 @@ impl Operation for TenantManual {
         &[]
     }
 
+    fn is_async(&self) -> bool {
+        false
+    }
+
     async fn process(&self, target: &Target) -> laravel::Result<()> {
         crate::support::record("tenant_manual", target).await
     }

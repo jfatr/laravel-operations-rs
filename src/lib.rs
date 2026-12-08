@@ -4,8 +4,9 @@
 //! An operation is a type implementing [`Operation`], kept in its own timestamped file such as
 //! `database/operations/2026_10_07_134934_fill_acme_billing_address.rs` and compiled in with
 //! [`operations!`]. `operations:process` runs the pending automatic ones on each deploy, once per
-//! [`Target`] (central, or each tenant), recording every run in the tracking table in the same
-//! transaction as its changes. Manual operations run only when named. Plug a tenancy library in
+//! [`Target`] (central, or each tenant), recording every run in the tracking table: a synchronous
+//! run in the same transaction as its changes, a queued one before its job is pushed, which then
+//! claims it so it runs once. Manual operations run only when named. Plug a tenancy library in
 //! by implementing [`OperationTargets`].
 //!
 //! See the README for installation and the commands.
@@ -29,11 +30,11 @@ pub use commands::{
 pub use config::OperationsConfig;
 pub use error::Error;
 pub use job::ProcessOperationJob;
-pub use log::{OperationLog, migrate};
+pub use log::{OperationLog, Record, migrate, upgrade_to_0_3};
 pub use operation::{Mode, Operation, RegisteredOperation, Scope};
 pub use provider::{OperationsServiceProvider, service_provider};
 pub use registry::Operations;
-pub use runner::{Dispatch, applies_to, pending, process, run};
+pub use runner::{Due, applies_to, due, pending, record, run, run_claimed, run_unrecorded};
 pub use targets::{OperationTargets, SingleDatabaseTargets, Target};
 
 /// A boxed, sendable future, as [`OperationTargets`] takes and returns.
@@ -50,7 +51,7 @@ pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T
 /// pub fn all() -> laravel_operations::Operations {
 ///     laravel_operations::operations!("database/operations" => [
 ///         "2026_10_07_134934_fill_acme_billing_address",
-///         "2026_10_08_123214_set_gandp_sepa_mandate_reference",
+///         "2026_10_08_123214_set_globex_invoice_prefix",
 ///         // operations:make
 ///     ])
 /// }

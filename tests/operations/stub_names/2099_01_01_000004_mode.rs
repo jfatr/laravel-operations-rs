@@ -20,11 +20,11 @@ impl operations::Operation for Mode {
     }
 
     fn is_async(&self) -> bool {
-        false
+        true
     }
 
     fn queue(&self) -> ::core::option::Option<&str> {
-        None
+        ::core::option::Option::Some("default")
     }
 
     fn tag(&self) -> ::core::option::Option<&str> {

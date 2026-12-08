@@ -254,3 +254,35 @@ async fn make_essential_writes_only_process_and_make_operation_is_an_alias() {
         [laravel_operations::ESSENTIAL_STUB.replace("{{ struct }}", "Backfill")]
     );
 }
+
+#[test]
+#[allow(clippy::unused_async_trait_impl)] // The placeholder `process` has nothing to await.
+fn an_operation_is_asynchronous_by_default_as_in_php() {
+    struct Defaults;
+
+    impl laravel_operations::Operation for Defaults {
+        async fn process(&self, _target: &laravel_operations::Target) -> laravel::Result<()> {
+            Ok(())
+        }
+    }
+
+    let operations = laravel_operations::Operations::new().add("defaults", Defaults);
+    let operation = &operations.all()[0];
+    assert!(operation.is_async());
+    assert_eq!(operation.queue(), Some("default"));
+    assert_eq!(operation.tag(), None);
+}
+
+#[laravel::test(app = sqlite_parity)]
+async fn an_operation_without_its_own_queue_goes_to_the_default_queue_as_in_php(app: Application) {
+    migrate(&app).await;
+    let queue = app.scope(async || queue::fake()).await;
+
+    app.command("operations:process --async --tag=billing")
+        .await
+        .assert_successful();
+
+    queue.assert_pushed_where::<ProcessOperationJob>(|job| {
+        job.operation == BILLING && job.queue() == "default"
+    });
+}

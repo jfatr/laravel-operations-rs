@@ -68,7 +68,7 @@ impl fmt::Display for Mode {
 /// impl Operation for FillAcmeBillingAddress {
 ///     fn scope(&self) -> Scope { Scope::Tenant }
 ///     fn mode(&self) -> Mode { Mode::Automatic }
-///     fn tenants(&self) -> &[&str] { &["ayax", "ayaxtest"] }
+///     fn tenants(&self) -> &[&str] { &["acme", "globex"] }
 ///
 ///     async fn process(&self, _target: &Target) -> laravel::Result<()> {
 ///         Ok(())
@@ -93,21 +93,23 @@ pub trait Operation: Send + Sync + 'static {
     }
 
     /// Whether `operations:process` pushes the operation to the queue instead of running it, PHP's
-    /// `$async`. Defaults to `false`: PHP defaults to `true`, but here a synchronous run records
-    /// the operation in the same transaction as its changes, so a failure leaves no record.
-    /// `--async` and `--sync` override it for a run.
+    /// `$async`. Defaults to `true`, as in PHP. `--async` and `--sync` override it for a run.
     ///
-    /// An asynchronous operation is recorded when it is queued, as in PHP: the job is held until
-    /// that record commits, and a job that fails later stays recorded (retry it with
-    /// `queue:retry`, or run the operation again with `--rerun`).
+    /// An asynchronous operation is recorded as a queued run, then its job is pushed; the job
+    /// claims the run in the transaction that does the work, so it runs once, and a run whose push
+    /// or job failed stays due for the next `operations:process`. Return `false` to run it in the
+    /// transaction that records it instead, so a failure leaves neither its changes nor a record
+    /// behind.
     fn is_async(&self) -> bool {
-        false
+        true
     }
 
-    /// The queue an asynchronous run is pushed to, PHP's `$queue`. `None`, the default, uses the
-    /// queue the connection chooses. `--queue` overrides it for a run.
+    /// The queue an asynchronous run is pushed to, PHP's `$queue`. `"default"` by default, as in
+    /// PHP, whatever queue the connection names, so a worker must listen on it
+    /// (`queue:work --queue=default`) when the connection's queue is another one. `None` uses the
+    /// connection's queue. `--queue` overrides it for a run.
     fn queue(&self) -> Option<&str> {
-        None
+        Some("default")
     }
 
     /// A tag `operations:process --tag` filters the deploy run by, PHP's `$tag`. `None` by
@@ -117,7 +119,9 @@ pub trait Operation: Send + Sync + 'static {
     }
 
     /// The work. It runs inside the target's context ([`OperationTargets::run`](crate::OperationTargets::run))
-    /// and inside the database transaction that records it, so a failure leaves no record behind.
+    /// and a database transaction, so a failure leaves no partial changes. A synchronous run is
+    /// recorded in that transaction; a queued run's job claims its record there, so either way a
+    /// failure leaves the operation due.
     fn process(&self, target: &Target) -> impl Future<Output = laravel::Result<()>> + Send;
 }
 
