@@ -1,7 +1,7 @@
 //! The tracking table: which operation ran on which target, and when.
 
 use crate::{Mode, OperationTargets, Target};
-use laravel::db::{self, AnyTransaction, Values, col};
+use laravel::db::{self, Transaction, Values, col};
 use laravel::time::Timestamp;
 use std::collections::HashMap;
 
@@ -9,7 +9,7 @@ use std::collections::HashMap;
 ///
 /// ```ignore
 /// // database/migrations/2026_12_01_000000_create_one_time_operations_table.rs
-/// pub async fn migrate(tx: &mut laravel::db::AnyTransaction<'_>) -> laravel::Result<()> {
+/// pub async fn migrate(tx: &mut laravel::db::Transaction<'_>) -> laravel::Result<()> {
 ///     laravel_operations::migrate(tx, "one_time_operations").await
 /// }
 /// ```
@@ -22,7 +22,7 @@ use std::collections::HashMap;
 /// # Errors
 ///
 /// Fails when the table can't be created.
-pub async fn migrate(tx: &mut AnyTransaction<'_>, table: &str) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>, table: &str) -> laravel::Result<()> {
     tx.schema()
         .create(table, |table| {
             table.uuid("id").primary();
@@ -45,7 +45,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>, table: &str) -> laravel::Resul
 ///
 /// ```ignore
 /// // database/migrations/2026_12_08_000000_upgrade_one_time_operations_table.rs
-/// pub async fn migrate(tx: &mut laravel::db::AnyTransaction<'_>) -> laravel::Result<()> {
+/// pub async fn migrate(tx: &mut laravel::db::Transaction<'_>) -> laravel::Result<()> {
 ///     laravel_operations::upgrade_to_0_3(tx, "one_time_operations").await
 /// }
 /// ```
@@ -53,7 +53,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>, table: &str) -> laravel::Resul
 /// # Errors
 ///
 /// Fails when the table can't be inspected, altered or updated.
-pub async fn upgrade_to_0_3(tx: &mut AnyTransaction<'_>, table: &str) -> laravel::Result<()> {
+pub async fn upgrade_to_0_3(tx: &mut Transaction<'_>, table: &str) -> laravel::Result<()> {
     let has_run_id = tx.schema().has_column(table, "run_id").await?;
     let has_completed_at = tx.schema().has_column(table, "completed_at").await?;
     if !has_run_id || !has_completed_at {
@@ -72,7 +72,7 @@ pub async fn upgrade_to_0_3(tx: &mut AnyTransaction<'_>, table: &str) -> laravel
         "UPDATE {} SET completed_at = processed_at WHERE completed_at IS NULL AND run_id IS NULL",
         quote_table(tx.driver(), table)
     );
-    tx.query(db::sqlx::AssertSqlSafe(sql)).statement().await?;
+    tx.query(db::AssertSqlSafe(sql)).statement().await?;
     Ok(())
 }
 

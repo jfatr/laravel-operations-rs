@@ -4,14 +4,14 @@
 mod support;
 
 use laravel::config::database::ConnectionConfig;
-use laravel::db::{self, AnyTransaction};
+use laravel::db::{self, Transaction};
 use laravel::testing::prelude::*;
 use support::*;
 
 const TABLE: &str = "upgraded_one_time_operations";
 
 /// A tracking table as 0.2 created it, with one recorded run.
-async fn create_0_2_table(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+async fn create_0_2_table(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create(TABLE, |table| {
             table.uuid("id").primary();
