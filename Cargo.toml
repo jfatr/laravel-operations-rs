@@ -21,7 +21,7 @@ database-postgres = ["laravel/database-postgres"]
 database-mysql = ["laravel/database-mysql"]
 
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.2", default-features = false }
+laravel = { package = "laravel-rust", version = "0.3", default-features = false }
 thiserror = "2"
 
 [dev-dependencies]

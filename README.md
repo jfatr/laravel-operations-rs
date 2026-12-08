@@ -1,7 +1,7 @@
 # laravel-operations
 
 One-time data operations for [Laravel for Rust](https://github.com/laravel/rust-framework)
-(`laravel-rust` 0.2), tracked like migrations: adding or revoking permissions, re-running a seeder
+(`laravel-rust` 0.3), tracked like migrations: adding or revoking permissions, re-running a seeder
 that changed, backfills. A port of
 [TimoKoerber/laravel-one-time-operations](https://github.com/TimoKoerber/laravel-one-time-operations):
 its operation settings (`$async`, `$queue`, `$tag`), its commands (`operations:process`,
@@ -16,7 +16,7 @@ adds tenants and manual operations. Works with or without tenants.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.2" }
+laravel = { package = "laravel-rust", version = "0.3" }
 laravel-operations = "0.3"
 ```
 
@@ -27,7 +27,7 @@ The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick you
 
    ```rust
    // database/migrations/2026_12_01_000000_create_one_time_operations_table.rs
-   pub async fn migrate(tx: &mut laravel::db::AnyTransaction<'_>) -> laravel::Result<()> {
+   pub async fn migrate(tx: &mut laravel::db::Transaction<'_>) -> laravel::Result<()> {
        laravel_operations::migrate(tx, "one_time_operations").await
    }
    ```
@@ -67,7 +67,7 @@ The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick you
 
    then set `CACHE_STORE=database`, or `OPERATIONS_ISOLATION_STORE=database` to lock there while
    the app caches elsewhere. A `redis` store needs no table, but needs laravel-rust's `redis`
-   feature (`laravel = { package = "laravel-rust", version = "0.2", features = ["redis"] }`):
+   feature (`laravel = { package = "laravel-rust", version = "0.3", features = ["redis"] }`):
    without it the store fails on first use.
 
 5. Give asynchronous operations (the default) a queue and a worker. laravel-rust's default
@@ -350,6 +350,8 @@ Additions: tenant and central targets, manual operations, `operations:status`, `
 
 ## Upgrading from 0.2
 
+- 0.3 requires `laravel-rust` 0.3. Upgrade the app to it first, following laravel-rust's upgrade
+  guide (`AnyTransaction` is now `Transaction`, among others).
 - Operations are now asynchronous by default, as in PHP. Keep a queue worker running, with the
   queue tables when the connection is `database` (install step 5), or return `false` from
   `is_async`, or deploy with `operations:process --sync`, to keep 0.2's behaviour.
@@ -362,7 +364,7 @@ Additions: tenant and central targets, manual operations, `operations:status`, `
 
   ```rust
   // database/migrations/2026_12_08_000000_upgrade_one_time_operations_table.rs
-  pub async fn migrate(tx: &mut laravel::db::AnyTransaction<'_>) -> laravel::Result<()> {
+  pub async fn migrate(tx: &mut laravel::db::Transaction<'_>) -> laravel::Result<()> {
       laravel_operations::upgrade_to_0_3(tx, "one_time_operations").await
   }
   ```
