@@ -11,6 +11,10 @@ impl Operation for BillingTagged {
         Some("billing")
     }
 
+    fn is_async(&self) -> bool {
+        false
+    }
+
     async fn process(&self, target: &Target) -> laravel::Result<()> {
         crate::support::record("billing_tagged", target).await
     }

@@ -7,6 +7,10 @@ impl Operation for Untagged {
         Scope::Central
     }
 
+    fn is_async(&self) -> bool {
+        false
+    }
+
     async fn process(&self, target: &Target) -> laravel::Result<()> {
         crate::support::record("untagged", target).await
     }

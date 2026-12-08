@@ -15,6 +15,10 @@ impl Operation for TenantAfterFailure {
         &[]
     }
 
+    fn is_async(&self) -> bool {
+        false
+    }
+
     async fn process(&self, target: &Target) -> laravel::Result<()> {
         crate::support::record("tenant_after_failure", target).await
     }
