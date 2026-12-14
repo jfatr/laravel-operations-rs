@@ -43,12 +43,10 @@ impl Operations {
     #[must_use]
     pub fn add(mut self, name: impl Into<String>, operation: impl Operation) -> Self {
         let operation = RegisteredOperation::new(name, operation);
-        self.operations
-            .retain(|existing| existing.name() != operation.name());
-        let index = self
-            .operations
-            .partition_point(|existing| existing.name() < operation.name());
-        self.operations.insert(index, operation);
+        match self.index(operation.name()) {
+            Ok(index) => self.operations[index] = operation,
+            Err(index) => self.operations.insert(index, operation),
+        }
         self
     }
 
@@ -69,10 +67,14 @@ impl Operations {
     /// `database/operations/2026_10_07_134934_fill.rs`.
     #[must_use]
     pub fn find(&self, name: &str) -> Option<&RegisteredOperation> {
-        let name = normalize(name);
+        self.index(normalize(name))
+            .ok()
+            .map(|index| &self.operations[index])
+    }
+
+    fn index(&self, name: &str) -> Result<usize, usize> {
         self.operations
-            .iter()
-            .find(|operation| operation.name() == name)
+            .binary_search_by(|operation| operation.name().cmp(name))
     }
 
     /// The targets operations run in.
