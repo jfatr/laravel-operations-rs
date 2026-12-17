@@ -1,7 +1,7 @@
 # laravel-operations
 
 One-time data operations for [Laravel for Rust](https://github.com/laravel/rust-framework)
-(`laravel-rust` 0.3), tracked like migrations: adding or revoking permissions, re-running a seeder
+(`laravel-rust` 0.4), tracked like migrations: adding or revoking permissions, re-running a seeder
 that changed, backfills. A port of
 [TimoKoerber/laravel-one-time-operations](https://github.com/TimoKoerber/laravel-one-time-operations):
 its operation settings (`$async`, `$queue`, `$tag`), its commands (`operations:process`,
@@ -16,9 +16,11 @@ adds tenants and manual operations. Works with or without tenants.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.3" }
-laravel-operations = "0.3"
+laravel = { package = "laravel-rust", version = "0.4" }
+laravel-operations = "0.4"
 ```
+
+Apps still on `laravel-rust` 0.3 stay on `laravel-operations = "0.3"` (0.3.1 on crates.io).
 
 The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick yours with
 `default-features = false, features = ["database-postgres"]` (or `database-mysql`).
@@ -67,7 +69,7 @@ The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick you
 
    then set `CACHE_STORE=database`, or `OPERATIONS_ISOLATION_STORE=database` to lock there while
    the app caches elsewhere. A `redis` store needs no table, but needs laravel-rust's `redis`
-   feature (`laravel = { package = "laravel-rust", version = "0.3", features = ["redis"] }`):
+   feature (`laravel = { package = "laravel-rust", version = "0.4", features = ["redis"] }`):
    without it the store fails on first use.
 
 5. Give asynchronous operations (the default) a queue and a worker. laravel-rust's default
@@ -347,6 +349,16 @@ Additions: tenant and central targets, manual operations, `operations:status`, `
   every tenant of a single database. See [Migrating PHP tracking tables](#migrating-php-tracking-tables).
 - No `vendor:publish`: the migration helper, the stub and the configuration section replace it.
 - No ready-made `StanclTenancyTargets`; tenancy plugs in through `OperationTargets` (see above).
+
+## Upgrading from 0.3
+
+- 0.4 requires `laravel-rust` 0.4. Upgrade the app to it first, following laravel-rust's upgrade
+  guide. The tracking table and the operations' API are unchanged.
+- On SQLite, laravel-rust 0.4 starts every transaction with `BEGIN IMMEDIATE`, so an operation's
+  transaction holds the write lock from its start, `--test` runs included. Write from `process`
+  through the default connection (`db::table`, models), which joins that transaction; a write
+  through another connection to the same database file waits for it and fails with
+  `database is locked`.
 
 ## Upgrading from 0.2
 
