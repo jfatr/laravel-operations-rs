@@ -354,11 +354,12 @@ Additions: tenant and central targets, manual operations, `operations:status`, `
 
 - 0.4 requires `laravel-rust` 0.4. Upgrade the app to it first, following laravel-rust's upgrade
   guide. The tracking table and the operations' API are unchanged.
-- On SQLite, laravel-rust 0.4 starts every transaction with `BEGIN IMMEDIATE`, so an operation's
-  transaction holds the write lock from its start, `--test` runs included. Write from `process`
-  through the default connection (`db::table`, models), which joins that transaction; a write
-  through another connection to the same database file waits for it and fails with
-  `database is locked`.
+- On a writable SQLite connection, laravel-rust 0.4 opens an outermost transaction with
+  `BEGIN IMMEDIATE` (nested ones stay savepoints), so an operation's transaction holds the write
+  lock from its start, `--test` runs included. Write from `process` through the transaction
+  (`db::table`, models); a write that does not join it, through another connection to the same
+  database file or through `outside_transaction()`, waits for it and can time out, with
+  `database is locked` or, when the pool has no free connection, a pool timeout.
 
 ## Upgrading from 0.2
 
