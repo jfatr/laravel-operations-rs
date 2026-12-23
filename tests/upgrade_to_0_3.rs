@@ -45,7 +45,7 @@ async fn rows(connection: Option<&str>) -> Vec<(String, Option<String>, bool)> {
         .collect()
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn the_upgrade_replays_after_the_create_migration_on_a_fresh_database(app: Application) {
     let replayed = app
         .scope(async || {
@@ -62,7 +62,7 @@ async fn the_upgrade_replays_after_the_create_migration_on_a_fresh_database(app:
     assert!(replayed.is_ok(), "{replayed:?}");
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn the_upgrade_completes_0_2_runs_and_leaves_queued_runs_waiting(app: Application) {
     let upgraded = app
         .scope(async || {
@@ -89,12 +89,8 @@ async fn the_upgrade_completes_0_2_runs_and_leaves_queued_runs_waiting(app: Appl
     );
 }
 
-fn sqlite_parity_with_a_second_database() -> Application {
-    let directory = tempfile::tempdir().unwrap().keep();
-    let url = format!(
-        "sqlite://{}?mode=rwc",
-        directory.join("second.sqlite").display()
-    );
+fn parity_with_a_second_database_app() -> Application {
+    let url = fresh_database("second");
     configured(parity_operations(), &[], move |config| {
         config
             .database
@@ -103,7 +99,7 @@ fn sqlite_parity_with_a_second_database() -> Application {
     })
 }
 
-#[laravel::test(app = sqlite_parity_with_a_second_database)]
+#[laravel::test(app = parity_with_a_second_database_app)]
 async fn the_upgrade_runs_every_statement_on_the_migrations_connection(app: Application) {
     let upgraded = app
         .scope(async || {
@@ -119,7 +115,7 @@ async fn the_upgrade_runs_every_statement_on_the_migrations_connection(app: Appl
     assert_eq!(upgraded, [("old".to_owned(), None, true)]);
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn an_upgraded_table_reads_its_0_2_runs_as_processed(app: Application) {
     migrate(&app).await;
     app.scope(async || {

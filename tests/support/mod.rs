@@ -5,6 +5,7 @@ use laravel::db;
 use laravel::testing::MakesConsoleRequests;
 use laravel::time::Timestamp;
 use laravel_operations::{BoxFuture, Error, OperationTargets, Operations, Target};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Mutex;
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
@@ -131,7 +132,7 @@ impl OperationTargets for BrokenAcmeTargets {
 }
 
 /// The mixed fixtures with a tenant whose context can't be entered.
-pub fn sqlite_broken_acme() -> Application {
+pub fn broken_acme_app() -> Application {
     application(mixed().targets(BrokenAcmeTargets))
 }
 
@@ -144,8 +145,80 @@ fn application_with_cache(operations: Operations, cache_store: &str) -> Applicat
     configured(operations, &[("CACHE_STORE", cache_store)], |_| {})
 }
 
-/// A test application on its own SQLite file with `envs` and a configuration callback on top.
+/// The server the suite runs on, as its `DB_CONNECTION` and URL: PostgreSQL when `POSTGRES_URL` is
+/// set, else MySQL when `MYSQL_URL` is set, else none, for SQLite.
+fn server() -> Option<(&'static str, String)> {
+    let url = |name| std::env::var(name).ok().filter(|url| !url.is_empty());
+    url("POSTGRES_URL")
+        .map(|url| ("pgsql", url))
+        .or_else(|| url("MYSQL_URL").map(|url| ("mysql", url)))
+}
+
+/// The URL of an empty database of the running test's own: a SQLite file, or a database created
+/// on the server, whose name is the same each time so that running the suite again replaces it.
+/// `name` tells apart the databases of one test.
+pub fn fresh_database(name: &str) -> String {
+    let Some((connection, url)) = server() else {
+        let directory = tempfile::tempdir().unwrap().keep();
+        let file = directory.join(format!("{name}.sqlite"));
+        return format!("sqlite://{}?mode=rwc", file.display());
+    };
+    let mut hasher = DefaultHasher::new();
+    (std::thread::current().name(), name).hash(&mut hasher);
+    let database = format!("operations_test_{:016x}", hasher.finish());
+
+    let host = url.find("://").expect("a database URL") + 3;
+    let path = url[host..].find('/').expect("a database in the URL") + host + 1;
+    let query = url[path..].find('?').map_or(url.len(), |at| path + at);
+    let fresh = format!("{}{database}{}", &url[..path], &url[query..]);
+
+    // On a thread of its own: the caller already runs inside a runtime.
+    std::thread::spawn(move || {
+        let force = if connection == "pgsql" {
+            " WITH (FORCE)"
+        } else {
+            ""
+        };
+        let admin = Application::configure()
+            .for_testing(std::env::temp_dir())
+            .with_env("DB_CONNECTION", connection)
+            .with_env("DATABASE_URL", url)
+            .create();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(admin.scope(async || {
+                for sql in [
+                    format!("DROP DATABASE IF EXISTS {database}{force}"),
+                    format!("CREATE DATABASE {database}"),
+                ] {
+                    db::default_connection()?
+                        .query(db::AssertSqlSafe(sql))
+                        .unprepared()
+                        .await?;
+                }
+                Ok::<_, laravel::Error>(())
+            }))
+            .unwrap();
+    })
+    .join()
+    .unwrap();
+    fresh
+}
+
+/// A test application on its own database with `envs` and a configuration callback on top.
 pub fn configured(
+    operations: Operations,
+    envs: &[(&str, &str)],
+    configure: impl Fn(&mut laravel::config::Config) + Send + Sync + 'static,
+) -> Application {
+    configured_on(&fresh_database("app"), operations, envs, configure)
+}
+
+/// [`configured`], on the database at `url`.
+pub fn configured_on(
+    url: &str,
     operations: Operations,
     envs: &[(&str, &str)],
     configure: impl Fn(&mut laravel::config::Config) + Send + Sync + 'static,
@@ -154,14 +227,11 @@ pub fn configured(
     Application::configure()
         .for_testing(&directory)
         .with_env("CACHE_STORE", "database")
-        .with_env("DB_CONNECTION", "sqlite")
         .with_env(
-            "DATABASE_URL",
-            format!(
-                "sqlite://{}?mode=rwc",
-                directory.join("app.sqlite").display()
-            ),
+            "DB_CONNECTION",
+            server().map_or("sqlite", |(connection, _)| connection),
         )
+        .with_env("DATABASE_URL", url)
         .with_envs(
             envs.iter()
                 .map(|(key, value)| ((*key).to_owned(), (*value).to_owned())),
@@ -178,16 +248,16 @@ pub fn configured(
 }
 
 /// The mixed fixtures in two fake tenants.
-pub fn sqlite() -> Application {
+pub fn mixed_app() -> Application {
     application(mixed().targets(FakeTenantTargets))
 }
 
 /// The mixed fixtures with the per-process `memory` cache store.
-pub fn sqlite_memory_cache() -> Application {
+pub fn memory_cache_app() -> Application {
     application_with_cache(mixed().targets(FakeTenantTargets), "memory")
 }
 
-pub fn sqlite_central_failing() -> Application {
+pub fn central_failing_app() -> Application {
     application(
         laravel_operations::operations!("tests/operations/central_failing" => [
             "2099_01_01_000001_central_failing",
@@ -213,12 +283,12 @@ pub fn stub_names() -> Operations {
 }
 
 /// Tagged, untagged and asynchronous central operations, without tenants.
-pub fn sqlite_parity() -> Application {
+pub fn parity_app() -> Application {
     application(parity_operations())
 }
 
-/// [`sqlite_parity`] on the `sync` queue connection, which runs a job as soon as it is pushed.
-pub fn sqlite_parity_sync_queue() -> Application {
+/// [`parity_app`] on the `sync` queue connection, which runs a job as soon as it is pushed.
+pub fn parity_sync_queue_app() -> Application {
     configured(parity_operations(), &[("QUEUE_CONNECTION", "sync")], |_| {})
 }
 
@@ -232,11 +302,11 @@ pub fn parity_operations() -> Operations {
 }
 
 /// The mixed fixtures without tenants.
-pub fn sqlite_single() -> Application {
+pub fn single_app() -> Application {
     application(mixed())
 }
 
-pub fn sqlite_failing() -> Application {
+pub fn failing_app() -> Application {
     application(
         laravel_operations::operations!("tests/operations/failing" => [
             "2099_01_01_000001_tenant_failing",
@@ -246,7 +316,7 @@ pub fn sqlite_failing() -> Application {
     )
 }
 
-pub fn sqlite_business_duplicate() -> Application {
+pub fn business_duplicate_app() -> Application {
     application(
         laravel_operations::operations!("tests/operations/business_duplicate" => [
             "2099_01_01_000001_business_duplicate",
@@ -255,7 +325,7 @@ pub fn sqlite_business_duplicate() -> Application {
     )
 }
 
-pub fn sqlite_before_tenants() -> Application {
+pub fn before_tenants_app() -> Application {
     application(
         laravel_operations::operations!("tests/operations/before_tenants" => [
             "2000_01_01_000001_older_than_tenants",

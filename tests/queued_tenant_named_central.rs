@@ -45,7 +45,7 @@ impl OperationTargets for TenantKeyedCentral {
     }
 }
 
-fn sqlite_tenant_keyed_central() -> Application {
+fn tenant_keyed_central_app() -> Application {
     configured(
         Operations::new()
             .add("2099_01_01_000001_tenant_operation", TenantOperation)
@@ -55,7 +55,7 @@ fn sqlite_tenant_keyed_central() -> Application {
     )
 }
 
-#[laravel::test(app = sqlite_tenant_keyed_central)]
+#[laravel::test(app = tenant_keyed_central_app)]
 async fn a_queued_operation_of_a_tenant_keyed_central_runs_in_the_tenant(app: Application) {
     migrate(&app).await;
 

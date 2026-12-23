@@ -12,7 +12,7 @@ const BILLING: &str = "2099_01_01_000001_billing_tagged";
 const UNTAGGED: &str = "2099_01_01_000002_untagged";
 const REPORTS: &str = "2099_01_01_000003_reports_async";
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn tag_processes_only_the_pending_operations_with_one_of_the_tags(app: Application) {
     migrate(&app).await;
     let queue = app.scope(async || queue::fake()).await;
@@ -33,7 +33,7 @@ async fn tag_processes_only_the_pending_operations_with_one_of_the_tags(app: App
     queue.assert_pushed_times::<ProcessOperationJob>(1);
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn an_empty_tag_is_refused(app: Application) {
     migrate(&app).await;
 
@@ -44,7 +44,7 @@ async fn an_empty_tag_is_refused(app: Application) {
     assert_eq!(processed_in(&app, "central").await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn sync_and_async_together_are_refused(app: Application) {
     migrate(&app).await;
 
@@ -55,7 +55,7 @@ async fn sync_and_async_together_are_refused(app: Application) {
     assert_eq!(processed_in(&app, "central").await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn an_async_operation_is_recorded_and_pushed_to_its_queue(app: Application) {
     migrate(&app).await;
     let queue = app.scope(async || queue::fake()).await;
@@ -78,7 +78,7 @@ async fn an_async_operation_is_recorded_and_pushed_to_its_queue(app: Application
     });
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn async_pushes_every_operation_and_queue_overrides_the_operations_queue(app: Application) {
     migrate(&app).await;
     let queue = app.scope(async || queue::fake()).await;
@@ -96,7 +96,7 @@ async fn async_pushes_every_operation_and_queue_overrides_the_operations_queue(a
     queue.assert_not_pushed_where::<ProcessOperationJob>(|job| job.queue() != "deploy");
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn sync_runs_an_async_operation_here(app: Application) {
     migrate(&app).await;
     let queue = app.scope(async || queue::fake()).await;
@@ -116,7 +116,7 @@ async fn sync_runs_an_async_operation_here(app: Application) {
     queue.assert_nothing_pushed();
 }
 
-#[laravel::test(app = sqlite_parity_sync_queue)]
+#[laravel::test(app = parity_sync_queue_app)]
 async fn the_queued_job_runs_the_operation_in_its_target(app: Application) {
     migrate(&app).await;
 
@@ -128,7 +128,7 @@ async fn the_queued_job_runs_the_operation_in_its_target(app: Application) {
     assert_eq!(processed_in(&app, "central").await, [REPORTS]);
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn test_mode_runs_the_operations_without_recording_them(app: Application) {
     migrate(&app).await;
 
@@ -145,7 +145,7 @@ async fn test_mode_runs_the_operations_without_recording_them(app: Application) 
     assert_eq!(ran(&app).await.len(), 3);
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn a_processed_operation_named_again_runs_once_confirmed(app: Application) {
     migrate(&app).await;
     app.command(&format!("operations:process {UNTAGGED}"))
@@ -163,7 +163,7 @@ async fn a_processed_operation_named_again_runs_once_confirmed(app: Application)
     assert_eq!(ran(&app).await, ["untagged@central"]);
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn show_lists_pending_processed_and_disposed_operations_with_their_tags(app: Application) {
     migrate(&app).await;
     app.command(&format!("operations:process {BILLING}"))
@@ -273,7 +273,7 @@ fn an_operation_is_asynchronous_by_default_as_in_php() {
     assert_eq!(operation.tag(), None);
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn an_operation_without_its_own_queue_goes_to_the_default_queue_as_in_php(app: Application) {
     migrate(&app).await;
     let queue = app.scope(async || queue::fake()).await;

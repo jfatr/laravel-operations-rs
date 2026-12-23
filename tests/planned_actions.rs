@@ -44,7 +44,7 @@ async fn check(app: &Application, case: &Case) {
     );
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn a_never_recorded_operation_by_flag(app: Application) {
     migrate(&app).await;
     let cases = [
@@ -102,7 +102,7 @@ async fn a_never_recorded_operation_by_flag(app: Application) {
     }
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn a_queued_run_waiting_for_its_job_by_flag(app: Application) {
     migrate(&app).await;
     let first = app.scope(async || queue::fake()).await;
@@ -158,7 +158,7 @@ async fn a_queued_run_waiting_for_its_job_by_flag(app: Application) {
     }
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn a_completed_operation_named_with_rerun_by_flag(app: Application) {
     migrate(&app).await;
     app.command("operations:process --tag=billing --tag=reports --sync")

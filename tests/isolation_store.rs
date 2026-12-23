@@ -25,19 +25,19 @@ fn application(stores: [&'static str; 2], isolation_store: Option<&str>) -> Appl
 }
 
 /// A failover store takes every lock in its first store, here the per-process `memory` one.
-fn sqlite_memory_first_failover() -> Application {
+fn memory_first_failover_app() -> Application {
     application(["memory", "database"], None)
 }
 
-fn sqlite_database_first_failover() -> Application {
+fn database_first_failover_app() -> Application {
     application(["database", "memory"], None)
 }
 
-fn sqlite_misspelled_isolation_store() -> Application {
+fn misspelled_isolation_store_app() -> Application {
     application(["database", "memory"], Some("redsi"))
 }
 
-#[laravel::test(app = sqlite_memory_first_failover)]
+#[laravel::test(app = memory_first_failover_app)]
 async fn isolated_refuses_a_failover_store_that_locks_in_memory(app: Application) {
     migrate(&app).await;
 
@@ -49,7 +49,7 @@ async fn isolated_refuses_a_failover_store_that_locks_in_memory(app: Application
         );
 }
 
-#[laravel::test(app = sqlite_database_first_failover)]
+#[laravel::test(app = database_first_failover_app)]
 async fn isolated_accepts_a_failover_store_that_locks_in_the_database(app: Application) {
     migrate(&app).await;
 
@@ -58,7 +58,7 @@ async fn isolated_accepts_a_failover_store_that_locks_in_the_database(app: Appli
         .assert_successful();
 }
 
-#[laravel::test(app = sqlite_misspelled_isolation_store)]
+#[laravel::test(app = misspelled_isolation_store_app)]
 async fn isolated_names_a_cache_store_that_does_not_exist(app: Application) {
     migrate(&app).await;
 

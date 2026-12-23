@@ -48,7 +48,7 @@ impl TrackingWrites {
     }
 }
 
-#[laravel::test(app = sqlite_parity_sync_queue)]
+#[laravel::test(app = parity_sync_queue_app)]
 async fn a_synchronous_run_and_a_rerun_write_in_a_transaction(app: Application) {
     migrate(&app).await;
     let writes = TrackingWrites::listen(&app).await;
@@ -64,7 +64,7 @@ async fn a_synchronous_run_and_a_rerun_write_in_a_transaction(app: Application) 
     assert_eq!(writes.take(), ["update"]);
 }
 
-#[laravel::test(app = sqlite_parity_sync_queue)]
+#[laravel::test(app = parity_sync_queue_app)]
 async fn a_queued_run_is_recorded_and_claimed_in_transactions(app: Application) {
     migrate(&app).await;
     let writes = TrackingWrites::listen(&app).await;
@@ -77,7 +77,7 @@ async fn a_queued_run_is_recorded_and_claimed_in_transactions(app: Application) 
     assert_eq!(ran(&app).await, ["reports_async@central"]);
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn taking_over_a_queued_run_claims_it_in_a_transaction(app: Application) {
     migrate(&app).await;
     let fake = app.scope(async || laravel::queue::fake()).await;

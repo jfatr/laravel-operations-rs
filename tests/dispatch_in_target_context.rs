@@ -55,7 +55,7 @@ impl OperationTargets for FlaggingTargets {
     }
 }
 
-fn sqlite_flagging_targets() -> Application {
+fn flagging_targets_app() -> Application {
     configured(
         Operations::new()
             .add("2099_01_01_000001_queued_in_target", QueuedInTarget)
@@ -65,7 +65,7 @@ fn sqlite_flagging_targets() -> Application {
     )
 }
 
-#[laravel::test(app = sqlite_flagging_targets)]
+#[laravel::test(app = flagging_targets_app)]
 async fn a_run_queued_in_the_target_context_is_pushed(app: Application) {
     migrate(&app).await;
     let queue = app.scope(async || queue::fake()).await;

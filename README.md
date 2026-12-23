@@ -318,9 +318,22 @@ apart, so no per-tenant migration is needed.
 cargo test
 ```
 
-The suite runs the commands with `#[laravel::test(app = sqlite)]` on a file-backed SQLite database,
-with two fake tenants that each have their own tracking table, and asserts with
-`MakesConsoleRequests` and `InteractsWithDatabase`.
+The suite runs the commands with `#[laravel::test(app = mixed_app)]`, with two fake tenants that
+each have their own tracking table, and asserts with `MakesConsoleRequests` and
+`InteractsWithDatabase`. Each test has a database of its own: a SQLite file by default, or one
+created on the server `POSTGRES_URL` or `MYSQL_URL` names, with that driver's feature. Use a
+disposable server and a user that may create databases: they are named `operations_test_…` and stay
+until the next run replaces them.
+
+```sh
+POSTGRES_URL=postgres://postgres@localhost/postgres \
+    cargo test --tests --features database-postgres -- --include-ignored
+MYSQL_URL=mysql://root@localhost/mysql \
+    cargo test --tests --features database-mysql -- --include-ignored
+```
+
+`--include-ignored` adds `tests/lost_connection.rs`, which loses the connection halfway through an
+operation and while it commits. SQLite has no connection to lose, so there those tests are ignored.
 
 ## Coverage of the PHP package
 

@@ -7,7 +7,7 @@ mod support;
 use laravel::testing::prelude::*;
 use support::*;
 
-fn sqlite_central_failing_sync_queue() -> Application {
+fn central_failing_sync_queue_app() -> Application {
     configured(
         laravel_operations::operations!("tests/operations/central_failing" => [
             "2099_01_01_000001_central_failing",
@@ -19,7 +19,7 @@ fn sqlite_central_failing_sync_queue() -> Application {
     )
 }
 
-#[laravel::test(app = sqlite_central_failing_sync_queue)]
+#[laravel::test(app = central_failing_sync_queue_app)]
 async fn a_failed_push_keeps_the_run_queued_and_the_next_run_pushes_it_again(app: Application) {
     migrate(&app).await;
 

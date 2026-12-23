@@ -5,7 +5,7 @@ mod support;
 use laravel::testing::prelude::*;
 use support::*;
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn the_status_report_shows_each_target_with_what_is_pending(app: Application) {
     migrate(&app).await;
     app.command("operations:process").await.assert_successful();
@@ -43,7 +43,7 @@ async fn the_status_report_shows_each_target_with_what_is_pending(app: Applicati
     );
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn the_status_report_shows_when_each_operation_ran(app: Application) {
     migrate(&app).await;
     app.command("operations:process --tenants=globex")
@@ -58,7 +58,7 @@ async fn the_status_report_shows_when_each_operation_ran(app: Application) {
         .assert_output_contains("pending");
 }
 
-#[laravel::test(app = sqlite_single)]
+#[laravel::test(app = single_app)]
 async fn the_status_report_says_when_nothing_is_pending(app: Application) {
     migrate(&app).await;
     app.command("operations:process").await.assert_successful();

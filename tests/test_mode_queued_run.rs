@@ -8,7 +8,7 @@ use laravel::testing::prelude::*;
 use laravel_operations::ProcessOperationJob;
 use support::*;
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn test_mode_does_not_push_a_run_already_waiting_for_its_job(app: Application) {
     migrate(&app).await;
     let queue = app.scope(async || queue::fake()).await;
@@ -25,7 +25,7 @@ async fn test_mode_does_not_push_a_run_already_waiting_for_its_job(app: Applicat
     queue.assert_not_pushed_where::<ProcessOperationJob>(|job| job.run_id.is_none());
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn test_mode_skips_a_named_operation_whose_run_is_queued(app: Application) {
     migrate(&app).await;
     let queue = app.scope(async || queue::fake()).await;
