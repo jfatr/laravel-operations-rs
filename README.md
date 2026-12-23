@@ -1,7 +1,7 @@
 # laravel-operations
 
 One-time data operations for [Laravel for Rust](https://github.com/laravel/rust-framework)
-(`laravel-rust` 0.4), tracked like migrations: adding or revoking permissions, re-running a seeder
+(`laravel-rust` 0.5), tracked like migrations: adding or revoking permissions, re-running a seeder
 that changed, backfills. A port of
 [TimoKoerber/laravel-one-time-operations](https://github.com/TimoKoerber/laravel-one-time-operations):
 its operation settings (`$async`, `$queue`, `$tag`), its commands (`operations:process`,
@@ -16,11 +16,12 @@ adds tenants and manual operations. Works with or without tenants.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.4" }
-laravel-operations = "0.4"
+laravel = { package = "laravel-rust", version = "0.5" }
+laravel-operations = "0.5"
 ```
 
-Apps still on `laravel-rust` 0.3 stay on `laravel-operations = "0.3"` (0.3.1 on crates.io).
+Apps still on `laravel-rust` 0.4 stay on `laravel-operations = "0.4"`, and those on 0.3 on
+`laravel-operations = "0.3"`.
 
 The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick yours with
 `default-features = false, features = ["database-postgres"]` (or `database-mysql`).
@@ -69,7 +70,7 @@ The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick you
 
    then set `CACHE_STORE=database`, or `OPERATIONS_ISOLATION_STORE=database` to lock there while
    the app caches elsewhere. A `redis` store needs no table, but needs laravel-rust's `redis`
-   feature (`laravel = { package = "laravel-rust", version = "0.4", features = ["redis"] }`):
+   feature (`laravel = { package = "laravel-rust", version = "0.5", features = ["redis"] }`):
    without it the store fails on first use.
 
 5. Give asynchronous operations (the default) a queue and a worker. laravel-rust's default
@@ -163,6 +164,12 @@ changes. A synchronous run is recorded in that same transaction, so a failure le
 either and the operation runs again next time. A queued one was recorded before its job was
 pushed, and its job claims that run in the transaction, so a failed job leaves the run due.
 
+Only what joins that transaction happens once. A write that doesn't (through another connection or
+`outside_transaction()`, or a call to another service) stays when the operation fails and is done
+again on its next run. Unless it has a transaction of its own, laravel-rust also runs it a second
+time when the connection is lost while it runs. Make such writes safe to repeat, with a unique index
+or an upsert.
+
 A tenant created after an operation's timestamp is skipped on the bulk run, since its seeders are
 expected to carry the change; naming it with `--tenants` runs the operation there anyway.
 
@@ -194,7 +201,8 @@ Operations are asynchronous by default, as in PHP, so the deploy needs a queue w
 (`queue:work`) unless it runs `operations:process --sync`. Return `false` from `is_async`, or pass
 `--sync`, to run an operation in the transaction that records it: a failing synchronous operation
 leaves neither its changes nor a record behind, and stops the operations after it on its target.
-`--test` pushes jobs without recording anything, so they run unclaimed.
+`--test` pushes jobs without recording anything, so they run unclaimed, and a job delivered or
+pushed twice runs twice.
 
 Customise the generated file by publishing `stubs/operation.stub` in the app (`{{ struct }}` is
 the type name). Included files can't use `//!` comments or inner attributes.
@@ -310,9 +318,22 @@ apart, so no per-tenant migration is needed.
 cargo test
 ```
 
-The suite runs the commands with `#[laravel::test(app = sqlite)]` on a file-backed SQLite database,
-with two fake tenants that each have their own tracking table, and asserts with
-`MakesConsoleRequests` and `InteractsWithDatabase`.
+The suite runs the commands with `#[laravel::test(app = mixed_app)]`, with two fake tenants that
+each have their own tracking table, and asserts with `MakesConsoleRequests` and
+`InteractsWithDatabase`. Each test has a database of its own: a SQLite file by default, or one
+created on the server `POSTGRES_URL` or `MYSQL_URL` names, with that driver's feature. Use a
+disposable server and a user that may create databases: they are named `operations_test_…` and stay
+until the next run replaces them.
+
+```sh
+POSTGRES_URL=postgres://postgres@localhost/postgres \
+    cargo test --tests --features database-postgres -- --include-ignored
+MYSQL_URL=mysql://root@localhost/mysql \
+    cargo test --tests --features database-mysql -- --include-ignored
+```
+
+`--include-ignored` adds `tests/lost_connection.rs`, which loses the connection halfway through an
+operation and while it commits. SQLite has no connection to lose, so there those tests are ignored.
 
 ## Coverage of the PHP package
 
@@ -349,6 +370,21 @@ Additions: tenant and central targets, manual operations, `operations:status`, `
   every tenant of a single database. See [Migrating PHP tracking tables](#migrating-php-tracking-tables).
 - No `vendor:publish`: the migration helper, the stub and the configuration section replace it.
 - No ready-made `StanclTenancyTargets`; tenancy plugs in through `OperationTargets` (see above).
+
+## Upgrading from 0.4
+
+- 0.5 requires `laravel-rust` 0.5. Upgrade the app to it first, following laravel-rust's upgrade
+  guide. The tracking table, the operations' API and the commands are unchanged.
+- laravel-rust 0.5 runs a query again when the connection is lost while it runs, writes included,
+  but never inside a transaction. The crate's records and claims are all written in transactions,
+  so a run still happens once. In `process`, the writes that join the operation's transaction are
+  safe too; one that doesn't can now be applied twice (see
+  [Writing an operation](#writing-an-operation)).
+- The same retry can push an operation's job twice on the `database` queue connection. Both jobs
+  carry the same `run_id` and only one claims it; under `--test` there is no `run_id`, so both run.
+- Awaiting `queue::dispatch` now returns `None` when a unique job is skipped. `ProcessOperationJob`
+  isn't unique, so its push is never skipped. If an operation's `process` dispatches unique jobs of
+  its own, decide there what a skipped one means: the operation is recorded as processed either way.
 
 ## Upgrading from 0.3
 

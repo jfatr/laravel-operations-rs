@@ -555,6 +555,7 @@ impl ProcessOperations {
             central: target.is_central(),
             run_id: push.run_id.clone(),
         };
+        // The job isn't unique, so its push is never skipped and there is no `None` to handle.
         let pending = laravel::queue::dispatch(job);
         match &push.queue {
             Some(queue) => pending.on_queue(queue.clone()).await?,

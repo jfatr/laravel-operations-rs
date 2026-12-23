@@ -43,7 +43,7 @@ async fn deliver(app: &Application, run_id: &str) {
     .unwrap();
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn a_redelivered_job_runs_the_operation_once(app: Application) {
     migrate(&app).await;
     let fake = app.scope(async || queue::fake()).await;
@@ -76,7 +76,7 @@ async fn a_redelivered_job_runs_the_operation_once(app: Application) {
         .assert_output_contains(REPORTS);
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn a_queued_run_not_completed_is_pushed_again_under_its_run_id(app: Application) {
     migrate(&app).await;
     let fake = app.scope(async || queue::fake()).await;
@@ -106,7 +106,7 @@ async fn a_queued_run_not_completed_is_pushed_again_under_its_run_id(app: Applic
         .assert_output_missing("DISPATCHED");
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn the_job_of_a_superseded_run_does_nothing(app: Application) {
     migrate(&app).await;
     let fake = app.scope(async || queue::fake()).await;
@@ -128,7 +128,7 @@ async fn the_job_of_a_superseded_run_does_nothing(app: Application) {
     assert_eq!(ran(&app).await, ["reports_async@central"]);
 }
 
-#[laravel::test(app = sqlite_parity)]
+#[laravel::test(app = parity_app)]
 async fn running_a_queued_run_here_claims_it_so_its_job_does_nothing(app: Application) {
     migrate(&app).await;
     let fake = app.scope(async || queue::fake()).await;
@@ -150,7 +150,7 @@ async fn running_a_queued_run_here_claims_it_so_its_job_does_nothing(app: Applic
     assert_eq!(ran(&app).await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite_parity_sync_queue)]
+#[laravel::test(app = parity_sync_queue_app)]
 async fn on_the_sync_connection_the_job_claims_the_run_recorded_before_its_push(app: Application) {
     migrate(&app).await;
 

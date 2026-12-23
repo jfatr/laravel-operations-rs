@@ -7,7 +7,7 @@ use laravel::time::ToSpan;
 use laravel_operations::{ISOLATION_LOCK, OperationLog, Operations, Target};
 use support::*;
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn a_deploy_run_processes_the_automatic_operations_of_each_target_and_leaves_the_manual_ones_pending(
     app: Application,
 ) {
@@ -50,7 +50,7 @@ async fn a_deploy_run_processes_the_automatic_operations_of_each_target_and_leav
     .await;
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn records_are_keyed_by_uuid_v7(app: Application) {
     migrate(&app).await;
     app.command("operations:process").await.assert_successful();
@@ -70,7 +70,7 @@ async fn records_are_keyed_by_uuid_v7(app: Application) {
     assert_ne!(ids[0], ids[1]);
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn a_second_deploy_run_does_not_repeat_what_already_ran(app: Application) {
     migrate(&app).await;
     app.command("operations:process").await.assert_successful();
@@ -81,7 +81,7 @@ async fn a_second_deploy_run_does_not_repeat_what_already_ran(app: Application) 
     assert_eq!(ran(&app).await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn tenants_restrict_which_tenants_a_deploy_run_visits(app: Application) {
     migrate(&app).await;
 
@@ -96,7 +96,7 @@ async fn tenants_restrict_which_tenants_a_deploy_run_visits(app: Application) {
     assert_eq!(processed_in(&app, "globex").await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn pretend_lists_the_pending_operations_without_running_or_recording_them(app: Application) {
     migrate(&app).await;
 
@@ -109,7 +109,7 @@ async fn pretend_lists_the_pending_operations_without_running_or_recording_them(
     assert_eq!(processed_in(&app, "acme").await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn a_manual_tenant_operation_refuses_to_run_without_naming_its_tenants(app: Application) {
     migrate(&app).await;
 
@@ -121,7 +121,7 @@ async fn a_manual_tenant_operation_refuses_to_run_without_naming_its_tenants(app
     assert_eq!(ran(&app).await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn a_manual_tenant_operation_runs_only_on_the_named_tenants_once_forced(app: Application) {
     migrate(&app).await;
 
@@ -137,7 +137,7 @@ async fn a_manual_tenant_operation_runs_only_on_the_named_tenants_once_forced(ap
     assert_eq!(processed_in(&app, "globex").await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn a_manual_operation_asks_for_confirmation(app: Application) {
     migrate(&app).await;
 
@@ -166,7 +166,7 @@ async fn a_manual_operation_asks_for_confirmation(app: Application) {
     .await;
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn a_processed_operation_is_only_run_again_with_rerun(app: Application) {
     migrate(&app).await;
     app.command("operations:process").await.assert_successful();
@@ -188,7 +188,7 @@ async fn a_processed_operation_is_only_run_again_with_rerun(app: Application) {
     );
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn a_named_operation_is_refused_for_a_tenant_it_does_not_target(app: Application) {
     migrate(&app).await;
 
@@ -200,7 +200,7 @@ async fn a_named_operation_is_refused_for_a_tenant_it_does_not_target(app: Appli
     assert_eq!(ran(&app).await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn a_central_operation_is_refused_when_tenants_are_named(app: Application) {
     migrate(&app).await;
 
@@ -210,7 +210,7 @@ async fn a_central_operation_is_refused_when_tenants_are_named(app: Application)
         .assert_error_output_contains("runs centrally and takes no --tenants");
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn an_unknown_tenant_or_operation_is_refused_before_anything_runs(app: Application) {
     migrate(&app).await;
 
@@ -226,7 +226,7 @@ async fn an_unknown_tenant_or_operation_is_refused_before_anything_runs(app: App
     assert_eq!(ran(&app).await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn an_empty_tenants_option_is_refused_instead_of_targeting_every_tenant(app: Application) {
     migrate(&app).await;
 
@@ -242,7 +242,7 @@ async fn an_empty_tenants_option_is_refused_instead_of_targeting_every_tenant(ap
     assert_eq!(ran(&app).await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite_failing)]
+#[laravel::test(app = failing_app)]
 async fn a_failing_operation_is_rolled_back_unrecorded_and_stops_the_operations_after_it_on_that_target(
     app: Application,
 ) {
@@ -258,7 +258,7 @@ async fn a_failing_operation_is_rolled_back_unrecorded_and_stops_the_operations_
     app.assert_database_empty("widgets").await;
 }
 
-#[laravel::test(app = sqlite_failing)]
+#[laravel::test(app = failing_app)]
 async fn a_failure_in_one_tenant_does_not_stop_the_other_tenants(app: Application) {
     migrate(&app).await;
 
@@ -270,7 +270,7 @@ async fn a_failure_in_one_tenant_does_not_stop_the_other_tenants(app: Applicatio
     );
 }
 
-#[laravel::test(app = sqlite_business_duplicate)]
+#[laravel::test(app = business_duplicate_app)]
 async fn a_unique_violation_raised_by_the_operation_itself_fails_the_run(app: Application) {
     migrate(&app).await;
 
@@ -283,7 +283,7 @@ async fn a_unique_violation_raised_by_the_operation_itself_fails_the_run(app: Ap
     assert_eq!(processed_in(&app, "acme").await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn a_run_that_finds_the_operation_already_recorded_does_not_process_it_again(
     app: Application,
 ) {
@@ -315,7 +315,7 @@ async fn a_run_that_finds_the_operation_already_recorded_does_not_process_it_aga
     );
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn the_run_fails_instead_of_succeeding_when_another_run_holds_the_lock(app: Application) {
     migrate(&app).await;
     let lock = app
@@ -340,7 +340,7 @@ async fn the_run_fails_instead_of_succeeding_when_another_run_holds_the_lock(app
     assert_eq!(ran(&app).await.len(), 4);
 }
 
-#[laravel::test(app = sqlite_before_tenants)]
+#[laravel::test(app = before_tenants_app)]
 async fn an_operation_written_before_a_tenant_was_created_is_skipped_unless_the_tenant_is_named(
     app: Application,
 ) {
@@ -355,7 +355,7 @@ async fn an_operation_written_before_a_tenant_was_created_is_skipped_unless_the_
     assert_eq!(ran(&app).await, ["older_than_tenants@acme"]);
 }
 
-#[laravel::test(app = sqlite)]
+#[laravel::test(app = mixed_app)]
 async fn a_target_without_its_tracking_table_is_skipped_with_a_warning(app: Application) {
     app.command("operations:process")
         .await
@@ -366,7 +366,7 @@ async fn a_target_without_its_tracking_table_is_skipped_with_a_warning(app: Appl
     assert_eq!(ran(&app).await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite_single)]
+#[laravel::test(app = single_app)]
 async fn without_tenants_every_automatic_operation_runs_once_in_the_application_database(
     app: Application,
 ) {
@@ -380,7 +380,7 @@ async fn without_tenants_every_automatic_operation_runs_once_in_the_application_
     );
 }
 
-#[laravel::test(app = sqlite_single)]
+#[laravel::test(app = single_app)]
 async fn without_tenants_a_tenant_scoped_manual_operation_runs_by_name_without_tenants(
     app: Application,
 ) {
@@ -396,7 +396,7 @@ async fn without_tenants_a_tenant_scoped_manual_operation_runs_by_name_without_t
     );
 }
 
-#[laravel::test(app = sqlite_single)]
+#[laravel::test(app = single_app)]
 async fn without_tenants_naming_tenants_is_refused(app: Application) {
     migrate(&app).await;
 
@@ -406,7 +406,7 @@ async fn without_tenants_naming_tenants_is_refused(app: Application) {
         .assert_error_output_contains("Unknown tenant(s): acme.");
 }
 
-#[laravel::test(app = sqlite_memory_cache)]
+#[laravel::test(app = memory_cache_app)]
 async fn isolated_refuses_a_cache_store_each_process_keeps_on_its_own(app: Application) {
     migrate(&app).await;
 
@@ -420,7 +420,7 @@ async fn isolated_refuses_a_cache_store_each_process_keeps_on_its_own(app: Appli
     assert_eq!(ran(&app).await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite_central_failing)]
+#[laravel::test(app = central_failing_app)]
 async fn a_central_failure_skips_every_tenant(app: Application) {
     migrate(&app).await;
 
@@ -436,7 +436,7 @@ async fn a_central_failure_skips_every_tenant(app: Application) {
     assert_eq!(processed_in(&app, "globex").await, Vec::<String>::new());
 }
 
-#[laravel::test(app = sqlite_broken_acme)]
+#[laravel::test(app = broken_acme_app)]
 async fn a_tenant_that_cannot_be_entered_fails_the_run_but_not_the_other_tenants(app: Application) {
     migrate(&app).await;
 

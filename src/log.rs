@@ -206,7 +206,9 @@ impl OperationLog {
 
     /// Record the operation on the target: completed now, or, given the `run_id` of a queued
     /// run, waiting for that run's job. On a rerun an existing record is refreshed instead, which
-    /// supersedes a queued run still waiting.
+    /// supersedes a queued run still waiting. Call it in a transaction: outside one, laravel-rust
+    /// runs a write again when the connection is lost, and repeating an insert that did commit
+    /// fails as if another run had recorded it.
     ///
     /// # Errors
     ///
@@ -251,7 +253,9 @@ impl OperationLog {
 
     /// Claim the queued run `run_id` of the operation: mark it completed if it still waits.
     /// `false` when it doesn't: its work completed already, or a later run superseded it. Call it
-    /// in the transaction that does the work, so the claim and the work commit together.
+    /// in the transaction that does the work, so the claim and the work commit together. Outside
+    /// one, laravel-rust runs a write again when the connection is lost, and repeating a claim that
+    /// did commit returns `false`: the run would never happen.
     ///
     /// With `take_over`, the claim also turns the record into a synchronous run's (no `run_id`,
     /// recorded now), for running a queued operation here instead.

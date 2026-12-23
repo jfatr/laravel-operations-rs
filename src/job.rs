@@ -13,6 +13,9 @@ use laravel::db;
 /// work. The claim and the work commit together, so the run happens once: a second delivery of
 /// the job, or the job of a run a later run superseded, finds nothing to claim and does nothing,
 /// and a failed attempt leaves neither changes nor a claim, so a retry runs it again.
+///
+/// The job is deliberately not a unique job: the claim already makes a second one harmless, while
+/// the lock of a job the queue lost would skip every later push of a run that is still due.
 #[derive(Debug, Clone, laravel::queue::Queueable)]
 pub struct ProcessOperationJob {
     /// The operation's name, as recorded in the tracking table.
