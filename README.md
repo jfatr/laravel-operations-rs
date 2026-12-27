@@ -1,7 +1,7 @@
 # laravel-operations
 
 One-time data operations for [Laravel for Rust](https://github.com/laravel/rust-framework)
-(`laravel-rust` 0.5), tracked like migrations: adding or revoking permissions, re-running a seeder
+(`laravel-rust` 0.7), tracked like migrations: adding or revoking permissions, re-running a seeder
 that changed, backfills. A port of
 [TimoKoerber/laravel-one-time-operations](https://github.com/TimoKoerber/laravel-one-time-operations):
 its operation settings (`$async`, `$queue`, `$tag`), its commands (`operations:process`,
@@ -16,8 +16,8 @@ adds tenants and manual operations. Works with or without tenants.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.5" }
-laravel-operations = "0.5"
+laravel = { package = "laravel-rust", version = "0.7" }
+laravel-operations = "0.6"
 ```
 
 Apps still on `laravel-rust` 0.4 stay on `laravel-operations = "0.4"`, and those on 0.3 on
@@ -70,7 +70,7 @@ The crate enables `laravel-rust`'s `database-sqlite` driver by default; pick you
 
    then set `CACHE_STORE=database`, or `OPERATIONS_ISOLATION_STORE=database` to lock there while
    the app caches elsewhere. A `redis` store needs no table, but needs laravel-rust's `redis`
-   feature (`laravel = { package = "laravel-rust", version = "0.5", features = ["redis"] }`):
+   feature (`laravel = { package = "laravel-rust", version = "0.7", features = ["redis"] }`):
    without it the store fails on first use.
 
 5. Give asynchronous operations (the default) a queue and a worker. laravel-rust's default
@@ -370,6 +370,10 @@ Additions: tenant and central targets, manual operations, `operations:status`, `
   every tenant of a single database. See [Migrating PHP tracking tables](#migrating-php-tracking-tables).
 - No `vendor:publish`: the migration helper, the stub and the configuration section replace it.
 - No ready-made `StanclTenancyTargets`; tenancy plugs in through `OperationTargets` (see above).
+
+## Upgrading from 0.5
+
+Upgrade your application to Laravel Rust 0.7 before using Operations 0.6.
 
 ## Upgrading from 0.4
 
